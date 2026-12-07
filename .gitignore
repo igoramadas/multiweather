@@ -1,0 +1,11 @@
+.DS_Store
+.env
+.history/
+.vscode/
+coverage/
+lib/
+lib-test/
+node_modules/
+*.log
+settings.secret.json
+settings.local.json

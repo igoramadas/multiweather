@@ -1,0 +1,150 @@
+{
+    // MultiWeather settings. Values can be overridden on your own settings files, or via
+    // environment variables (SMU_multiweather_providers_weatherapi_secret, for example).
+    "multiweather": {
+        // Timeout for requests to the weather providers, in milliseconds.
+        "timeout": 10000,
+        // Maximum number of providers to try on a single request, before giving up.
+        "maxAttempts": 3,
+        // Providers are disabled temporarily after this many consecutive errors...
+        "maxRepeatedErrors": 5,
+        // ...for this many minutes.
+        "errorCooldownMinutes": 30,
+        // Coordinates are rounded to 3 decimals (around 110 meters), which also improves cache hits.
+        "coordinatesPrecision": 3,
+        // Maximum number of forecast days accepted.
+        "maxForecastDays": 16,
+        // In-memory cache. Durations in seconds, set to 0 to disable caching for a specific type.
+        "cache": {
+            "enabled": true,
+            "now": 600,
+            "forecast": 1800,
+            "maxItems": 10000
+        },
+        // Air quality. If the weather provider does not return air quality data, it will be fetched from
+        // the providers listed here (in order). Set "enabled" to false to skip these extra requests.
+        "aqi": {
+            "enabled": true,
+            "providers": ["openmeteo", "openweathermap"]
+        },
+        // Default providers, in order of preference. Other available providers are used as fallback.
+        "defaultProviders": ["openmeteo", "weatherapi", "openweathermap", "tomorrow", "visualcrossing"],
+        // Preferred providers based on the request. Rules are matched in order, and all conditions
+        // of a rule must match. Matching providers are tried first, before the default providers.
+        // Sample rules:
+        // {"provider": "openmeteo", "location": {"from": [10.573, 8.001], "to": [11.072, 8.999]}}
+        // {"provider": "visualcrossing", "ip": ["104.100.0.0/16"]}
+        // {"provider": "tomorrow", "time": {"from": "08:00", "to": "10:00", "timezone": "Europe/Amsterdam"}}
+        "preferredProviders": [],
+        // Weather providers. Rate limits are counted per minute, hour and (UTC) day, set to 0 or null for unlimited.
+        // Providers with an "area" (bounding box, from [lat, lon] to [lat, lon]) are only used for locations inside it.
+        // The default rate limits are based on the free plans of each provider.
+        "providers": {
+            // Open-Meteo does not need a secret for non-commercial use. For commercial use, set the
+            // "secret" and change the base URLs to https://customer-api.open-meteo.com/v1/... and
+            // https://customer-air-quality-api.open-meteo.com/v1/...
+            "openmeteo": {
+                "enabled": true,
+                "baseUrl": "https://api.open-meteo.com/v1/forecast",
+                "aqiBaseUrl": "https://air-quality-api.open-meteo.com/v1/air-quality",
+                "secret": null,
+                "maxForecastDays": 16,
+                "rateLimit": {
+                    "perMinute": 500,
+                    "perHour": 4000,
+                    "perDay": 9000
+                }
+            },
+            // OpenWeatherMap One Call API 3.0, needs a secret. Hourly forecasts are limited to 48 hours.
+            "openweathermap": {
+                "enabled": true,
+                "baseUrl": "https://api.openweathermap.org/data/3.0/onecall",
+                "aqiBaseUrl": "https://api.openweathermap.org/data/2.5/air_pollution",
+                "secret": null,
+                "maxForecastDays": 8,
+                "rateLimit": {
+                    "perMinute": 60,
+                    "perHour": 600,
+                    "perDay": 1000
+                }
+            },
+            // Tomorrow.io, needs a secret.
+            "tomorrow": {
+                "enabled": true,
+                "baseUrl": "https://api.tomorrow.io/v4/",
+                "secret": null,
+                "maxForecastDays": 5,
+                "rateLimit": {
+                    "perMinute": 3,
+                    "perHour": 25,
+                    "perDay": 500
+                }
+            },
+            // Visual Crossing works without a secret (fair use, limited data), but setting one is recommended.
+            // Each forecast day counts as 1 towards the rate limits.
+            "visualcrossing": {
+                "enabled": true,
+                "baseUrl": "https://weather.visualcrossing.com/VisualCrossingWebServices/rest/services/",
+                "secret": null,
+                "maxForecastDays": 15,
+                "rateLimit": {
+                    "perMinute": 30,
+                    "perHour": 300,
+                    "perDay": 1000
+                }
+            },
+            // Bright Sky (German Weather Service data), no secret needed. Only covers Germany and its
+            // surroundings, so it's not used for locations outside the "area". It has no timezone data,
+            // so the "timezone" is used to group the hourly forecasts into days.
+            "brightsky": {
+                "enabled": true,
+                "baseUrl": "https://api.brightsky.dev/",
+                "secret": null,
+                "timezone": "Europe/Berlin",
+                "area": {"from": [47, 5.5], "to": [55.2, 15.5]},
+                "maxForecastDays": 10,
+                "rateLimit": {
+                    "perMinute": 60,
+                    "perHour": 1000,
+                    "perDay": 10000
+                }
+            },
+            // WeatherAPI.com, needs a secret. The free plan supports up to 3 forecast days, paid plans up to 14.
+            "weatherapi": {
+                "enabled": true,
+                "baseUrl": "https://api.weatherapi.com/v1/",
+                "secret": null,
+                "maxForecastDays": 3,
+                "rateLimit": {
+                    "perMinute": 100,
+                    "perHour": 2000,
+                    "perDay": 30000
+                }
+            }
+        },
+        // Standalone HTTP server settings.
+        "server": {
+            "port": 8080,
+            // Set to an IP to bind to a specific interface, or null to listen on all.
+            "host": null,
+            // Trust the CF-Connecting-IP, X-Forwarded-For and X-Forwarded-Host headers? Only enable this
+            // if the server runs behind a trusted reverse proxy (Cloudflare, Caddy, Nginx, etc).
+            "trustProxy": false,
+            // Only accept requests to these hostnames (for example "weather.ramadas.net"). Empty to allow all.
+            "allowedHosts": [],
+            // Referer restrictions, matching the hostname of the Referer header. Wildcards are
+            // supported (for example "*.ramadas.net"). Requests with no Referer are allowed
+            // if "allowEmpty" is true, as mobile apps and servers usually don't send one.
+            "referers": {
+                "allow": [],
+                "deny": [],
+                "allowEmpty": true
+            },
+            // Watch the settings files and reload them automatically when they change (auth tokens, etc).
+            "watchSettings": true
+        }
+        // Clients allowed to use the HTTP server must be set under "auth", with the client ID as key and
+        // the token as value, preferably on the settings.secret.json file. For example:
+        // "auth": {"android": "my-long-random-token", "strautomator": "another-long-random-token"}
+    }
+}

@@ -1,0 +1,98 @@
+{
+    "name": "multiweather",
+    "version": "1.0.0",
+    "description": "Fetch current weather and forecasts from multiple providers using a single, standardized API. Use it as a library or as a standalone HTTP server.",
+    "keywords": [
+        "weather",
+        "forecast",
+        "open-meteo",
+        "openweathermap",
+        "tomorrow.io",
+        "visualcrossing",
+        "weatherapi"
+    ],
+    "author": "Igor Ramadas <igor@ramadas.net>",
+    "license": "MIT",
+    "main": "lib/index.js",
+    "types": "lib/index.d.ts",
+    "exports": {
+        ".": {
+            "import": {
+                "types": "./lib/esm.d.mts",
+                "default": "./lib/esm.mjs"
+            },
+            "require": {
+                "types": "./lib/index.d.ts",
+                "default": "./lib/index.js"
+            }
+        },
+        "./server": {
+            "import": {
+                "types": "./lib/server.d.ts",
+                "default": "./lib/server.js"
+            },
+            "require": {
+                "types": "./lib/server.d.ts",
+                "default": "./lib/server.js"
+            }
+        },
+        "./settings.default.json": "./settings.default.json",
+        "./package.json": "./package.json"
+    },
+    "bin": {
+        "multiweather": "./lib/cli.js"
+    },
+    "files": [
+        "lib",
+        "settings.default.json"
+    ],
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/igoramadas/multiweather.git"
+    },
+    "engines": {
+        "bun": ">= 1.3",
+        "node": ">= 22.0"
+    },
+    "scripts": {
+        "build": "tsc -p tsconfig-build.json",
+        "build-test": "tsc -p tsconfig-test.json",
+        "clean": "rm -rf ./lib && rm -rf ./lib-test && rm -rf ./coverage",
+        "prebuild": "rm -rf ./lib ./lib-test",
+        "start": "node ./lib/cli.js",
+        "test": "npm run build && npm run build-test && mocha ./test/*.ts",
+        "test-bun": "npm run build && npm run build-test && bun --bun run mocha ./test/*.ts"
+    },
+    "prettier": {
+        "trailingComma": "none",
+        "tabWidth": 4,
+        "semi": false,
+        "singleQuote": false,
+        "arrowParens": "always",
+        "bracketSpacing": false,
+        "printWidth": 250
+    },
+    "mocha": {
+        "timeout": 5000,
+        "exit": true,
+        "recursive": true,
+        "require": [
+            "test/mocha.env",
+            "tsx/cjs",
+            "source-map-support/register"
+        ]
+    },
+    "devDependencies": {
+        "@types/node": "^26.6.11",
+        "chai": "^4.5.0",
+        "mocha": "^12.0.3",
+        "source-map-support": "^0.5.21",
+        "tsx": "^4.23.15",
+        "typescript": "^7.0.2"
+    },
+    "dependencies": {
+        "anyhow": "^4.0.0",
+        "bitecache": "^2.0.0",
+        "setmeup": "^2.1.1"
+    }
+}
