@@ -1,0 +1,11 @@
+.git
+.github
+.history
+coverage
+lib
+lib-test
+node_modules
+test
+settings.secret.json
+settings.local.json
+*.log

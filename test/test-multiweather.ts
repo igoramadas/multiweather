@@ -1,0 +1,384 @@
+// MultiWeather: Tests
+
+import {expect} from "chai"
+import {describe, it, before, after, afterEach} from "mocha"
+import logger from "anyhow"
+import setmeup from "setmeup"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+
+logger.setup("none")
+
+import multiweather from "../src/index"
+import server from "../src/server"
+import {getPreferredProviders} from "../src/rules"
+
+const fixture = (name: string) => JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", name), "utf8"))
+const originalFetch = globalThis.fetch
+const originalNow = Date.now
+
+/**
+ * Mock fetch, responding based on the URL. Handlers can return an object (JSON) or a number (error status).
+ */
+const mockFetch = (handler: (url: string) => any) => {
+    const calls: string[] = []
+    globalThis.fetch = (async (url: string) => {
+        calls.push(url)
+        const result = handler(url)
+        if (typeof result == "number") return new Response("error", {status: result})
+        return new Response(JSON.stringify(result), {status: 200, headers: {"Content-Type": "application/json"}})
+    }) as any
+    return calls
+}
+
+/**
+ * Reset the providers state (stats and rate limit usage).
+ */
+const resetProviders = () => {
+    for (const name of Object.keys(multiweather.providers)) {
+        multiweather.stats[name] = {requestCount: 0, errorCount: 0, repeatedErrors: 0}
+        ;(multiweather as any).usage[name] = {}
+    }
+}
+
+const settings = () => setmeup.settings.multiweather
+
+describe("MultiWeather", function () {
+    before(function () {
+        setmeup.loadJson({
+            multiweather: {
+                cache: {enabled: false},
+                aqi: {enabled: false},
+                auth: {tester: "test-token-123"},
+                providers: {
+                    openweathermap: {secret: "owm-secret"},
+                    tomorrow: {secret: "tomorrow-secret"},
+                    weatherapi: {secret: "weatherapi-secret", maxForecastDays: 3}
+                }
+            }
+        })
+        multiweather.init()
+    })
+
+    afterEach(function () {
+        globalThis.fetch = originalFetch
+        Date.now = originalNow
+        settings().cache.enabled = false
+        settings().aqi.enabled = false
+        settings().preferredProviders = []
+        settings().providers.openmeteo.rateLimit.perMinute = 500
+        resetProviders()
+    })
+
+    describe("Providers", function () {
+        it("Open-Meteo: current weather", async function () {
+            mockFetch(() => fixture("openmeteo-now.json"))
+            const result = await multiweather.now(52.368, 4.904, {provider: "openmeteo"})
+
+            expect(result.provider).to.equal("openmeteo")
+            expect(result.timezone).to.equal("Europe/Amsterdam")
+            expect(result.temperature).to.be.a("number")
+            expect(result.condition).to.be.a("string")
+            expect(result.summary).to.be.a("string")
+            expect(result.precipitationType).to.be.oneOf(["none", "rain", "snow", "sleet"])
+            expect(result).to.include.all.keys("dewPoint", "uvIndex", "aqi", "precipitationProbability")
+            expect(result.sunrise < result.sunset).to.be.true
+        })
+
+        it("Open-Meteo: forecast with hours grouped by local date", async function () {
+            const raw = fixture("openmeteo-forecast.json")
+            Date.now = () => (raw.daily.time[0] + 12 * 3600) * 1000
+            mockFetch(() => raw)
+            const result = await multiweather.forecast(52.368, 4.904, 3, {provider: "openmeteo"})
+
+            expect(result.days).to.have.length(3)
+            for (const day of result.days) {
+                expect(day.hours).to.have.length(24)
+                expect(day.temperatureMin).to.be.at.most(day.temperatureMax)
+                expect(day.hours[0].date).to.equal(new Date((Date.parse(day.date + "T00:00:00Z") / 1000 - result.utcOffset) * 1000).toISOString())
+            }
+        })
+
+        it("Visual Crossing: forecast without epochs (anonymous)", async function () {
+            const raw = fixture("visualcrossing-forecast.json")
+            Date.now = () => Date.parse(raw.days[0].datetime + "T12:00:00Z")
+            mockFetch(() => raw)
+            const result = await multiweather.forecast(52.368, 4.904, 2, {provider: "visualcrossing"})
+
+            expect(result.days.map((d) => d.date)).to.deep.equal([raw.days[0].datetime, raw.days[1].datetime])
+            expect(result.days[0].hours).to.have.length(24)
+            expect(result.days[0].windSpeed).to.be.closeTo(raw.days[0].windspeed / 3.6, 0.1)
+        })
+
+        it("OpenWeatherMap: current weather and forecast", async function () {
+            Date.now = () => Date.parse("2026-12-07T12:00:00Z")
+            const dt = Date.parse("2026-12-07T12:00:00Z") / 1000
+            const weather = [{id: 501, icon: "10d"}]
+            mockFetch((url) => {
+                expect(url).to.include("appid=owm-secret")
+                return {
+                    timezone: "Europe/Amsterdam",
+                    timezone_offset: 3600,
+                    current: {dt, temp: 5.5, feels_like: 2.1, humidity: 80, pressure: 1010, wind_speed: 4, wind_deg: 370, clouds: 90, visibility: 8000, rain: {"1h": 1.2}, weather},
+                    hourly: [{dt, temp: 5.5, feels_like: 2, humidity: 80, pop: 0.5, weather}],
+                    daily: [{dt, temp: {min: 2, max: 7}, feels_like: {day: 3, night: -1}, humidity: 80, wind_speed: 6, pop: 0.7, rain: 4.5, weather}]
+                }
+            })
+
+            const now = await multiweather.now(52.37, 4.9, {provider: "openweathermap"})
+            expect(now.condition).to.equal("rain")
+            expect(now.isDay).to.be.true
+            expect(now.visibility).to.equal(8)
+            expect(now.windDirection).to.equal(10)
+            expect(now.precipitationType).to.equal("rain")
+
+            const forecast = await multiweather.forecast(52.37, 4.9, 1, {provider: "openweathermap"})
+            expect(forecast.days[0].feelsLikeMin).to.equal(-1)
+            expect(forecast.days[0].precipitationProbability).to.equal(70)
+            expect(forecast.days[0].hours[0].precipitationProbability).to.equal(50)
+        })
+
+        it("Tomorrow.io: forecast with estimated UTC offset", async function () {
+            Date.now = () => Date.parse("2026-12-07T12:00:00Z")
+            mockFetch(() => ({
+                timelines: {
+                    // Daily timesteps start at 6am local time (05:00 UTC in Amsterdam).
+                    daily: [{time: "2026-12-07T05:00:00Z", values: {temperatureMin: 1, temperatureMax: 6, weatherCodeMax: 5101, snowAccumulationLweSum: 12}}],
+                    hourly: [{time: "2026-12-06T23:00:00Z", values: {temperature: 1, weatherCode: 5000, snowIntensity: 1}}]
+                }
+            }))
+
+            const result = await multiweather.forecast(52.37, 4.9, 1, {provider: "tomorrow"})
+            expect(result.utcOffset).to.equal(3600)
+            expect(result.days[0].condition).to.equal("heavy-snow")
+            expect(result.days[0].precipitationType).to.equal("snow")
+            expect(result.days[0].hours).to.have.length(1)
+        })
+
+        it("WeatherAPI.com: current weather with air quality", async function () {
+            mockFetch(() => ({
+                // Local hours are not zero padded.
+                location: {tz_id: "Europe/Madrid", localtime_epoch: 1796623200, localtime: "2026-12-07 7:00"},
+                current: {last_updated_epoch: 1796623200, temp_c: -2, is_day: 0, condition: {code: 1225}, wind_kph: 36, gust_kph: 54, humidity: 90, air_quality: {"us-epa-index": 3}}
+            }))
+
+            const result = await multiweather.now(40.42, -3.7, {provider: "weatherapi"})
+            expect(result.utcOffset).to.equal(3600)
+            expect(result.condition).to.equal("heavy-snow")
+            expect(result.windSpeed).to.equal(10)
+            expect(result.windGust).to.equal(15)
+            expect(result.aqi).to.equal(3)
+            expect(result.icon).to.equal("❄️")
+        })
+
+        it("Bright Sky: current weather with calculated feels like", async function () {
+            const raw = fixture("brightsky-now.json")
+            mockFetch(() => raw)
+            const result = await multiweather.now(52.567, 13.442, {provider: "brightsky"})
+
+            expect(result.timezone).to.equal("Europe/Berlin")
+            expect(result.windSpeed).to.be.closeTo(raw.weather.wind_speed_10 / 3.6, 0.1)
+            expect(result.feelsLike).to.be.a("number")
+            expect(result.feelsLike).to.not.equal(result.temperature)
+        })
+
+        it("Bright Sky: forecast with days built from hours", async function () {
+            Date.now = () => Date.parse("2026-12-07T12:00:00Z")
+            const calls = mockFetch(() => fixture("brightsky-forecast.json"))
+            const result = await multiweather.forecast(52.567, 13.442, 2, {provider: "brightsky"})
+
+            expect(calls[0]).to.include("date=2026-12-06T23:00:00.000Z")
+            expect(result.days.map((d) => d.date)).to.deep.equal(["2026-12-07", "2026-12-08"])
+            for (const day of result.days) {
+                expect(day.hours).to.have.length(24)
+                expect(day.temperatureMin).to.equal(Math.min(...day.hours.map((h) => h.temperature)))
+            }
+        })
+
+        it("Rejects forecasts over the provider's max days", async function () {
+            try {
+                await multiweather.forecast(52.37, 4.9, 5, {provider: "weatherapi"})
+                throw new Error("Should have failed")
+            } catch (ex) {
+                expect(ex.statusCode).to.equal(400)
+            }
+        })
+    })
+
+    describe("Provider selection", function () {
+        it("Falls back to the next provider on errors", async function () {
+            const calls = mockFetch((url) => (url.includes("open-meteo") ? 500 : fixture("visualcrossing-forecast.json")))
+            settings().preferredProviders = [{provider: ["openmeteo", "visualcrossing"], location: {from: [50, 0], to: [55, 10]}}]
+
+            const result = await multiweather.now(52.37, 4.9)
+            expect(result.provider).to.equal("visualcrossing")
+            expect(calls).to.have.length(2)
+            expect(multiweather.stats.openmeteo.errorCount).to.equal(1)
+        })
+
+        it("Skips rate limited providers", async function () {
+            settings().providers.openmeteo.rateLimit.perMinute = 1
+            settings().preferredProviders = [{provider: ["openmeteo", "visualcrossing"], location: {from: [50, 0], to: [55, 10]}}]
+            mockFetch((url) => (url.includes("open-meteo") ? fixture("openmeteo-now.json") : fixture("visualcrossing-forecast.json")))
+
+            expect((await multiweather.now(52.37, 4.9)).provider).to.equal("openmeteo")
+            expect((await multiweather.now(52.37, 4.9)).provider).to.equal("visualcrossing")
+
+            try {
+                await multiweather.now(52.37, 4.9, {provider: "openmeteo"})
+                throw new Error("Should have failed")
+            } catch (ex) {
+                expect(ex.statusCode).to.equal(429)
+            }
+        })
+
+        it("Rejects inherited object properties as provider names", async function () {
+            for (const provider of ["__proto__", "constructor", "toString"]) {
+                try {
+                    await multiweather.now(52.37, 4.9, {provider})
+                    throw new Error("Should have failed")
+                } catch (ex) {
+                    expect(ex.statusCode).to.equal(400)
+                }
+            }
+            expect(Object.keys(Object.prototype)).to.be.empty
+        })
+
+        it("Skips providers for locations outside their area", async function () {
+            try {
+                await multiweather.now(38.72, -9.14, {provider: "brightsky"})
+                throw new Error("Should have failed")
+            } catch (ex) {
+                expect(ex.statusCode).to.equal(400)
+            }
+        })
+
+        it("Does not disable providers returning 404", async function () {
+            mockFetch(() => 404)
+            for (let i = 0; i < 6; i++) {
+                try {
+                    await multiweather.now(52.567, 13.442, {provider: "brightsky"})
+                } catch {}
+            }
+            expect(multiweather.getUnavailableReason("brightsky", 0)).to.be.null
+        })
+
+        it("Disables a provider when it returns 429", async function () {
+            mockFetch(() => 429)
+            try {
+                await multiweather.now(52.37, 4.9, {provider: "openmeteo"})
+            } catch {}
+            expect(multiweather.getUnavailableReason("openmeteo", 0)).to.equal("temporarily disabled")
+        })
+
+        it("Caches results and shares concurrent requests", async function () {
+            settings().cache.enabled = true
+            const calls = mockFetch(() => fixture("openmeteo-now.json"))
+
+            const [a, b] = await Promise.all([multiweather.now(10.1, 10.1, {provider: "openmeteo"}), multiweather.now(10.1, 10.1, {provider: "openmeteo"})])
+            const c = await multiweather.now(10.1001, 10.1001, {provider: "openmeteo"})
+            expect(calls).to.have.length(1)
+            expect(a).to.deep.equal(b)
+            expect(c).to.deep.equal(a)
+        })
+    })
+
+    describe("Preferred provider rules", function () {
+        it("Matches location, IP and time rules", function () {
+            const rules: any[] = [
+                {provider: "openmeteo", location: {from: "10.573,8.001", to: "11.072,8.999"}},
+                {provider: "visualcrossing", ip: ["104.100.0.0/16", "2001:db8::/32"]},
+                {provider: "tomorrow", time: {from: "22:00", to: "02:00", timezone: "UTC"}},
+                {provider: "weatherapi", location: {from: [-10, 170], to: [10, -170]}}
+            ]
+            const night = new Date("2026-12-07T23:30:00Z")
+            const day = new Date("2026-12-07T12:00:00Z")
+
+            expect(getPreferredProviders(rules, 10.8, 8.5, null, day)).to.deep.equal(["openmeteo"])
+            expect(getPreferredProviders(rules, 11.5, 8.5, null, day)).to.deep.equal([])
+            expect(getPreferredProviders(rules, 0, 0, "::ffff:104.100.20.1", day)).to.deep.equal(["visualcrossing"])
+            expect(getPreferredProviders(rules, 0, 0, "2001:db8::1", day)).to.deep.equal(["visualcrossing"])
+            expect(getPreferredProviders(rules, 0, 0, "104.101.0.1", day)).to.deep.equal([])
+            expect(getPreferredProviders(rules, 0, 0, null, night)).to.deep.equal(["tomorrow"])
+            expect(getPreferredProviders(rules, 0, 179, null, day)).to.deep.equal(["weatherapi"])
+        })
+    })
+
+    describe("Server", function () {
+        let baseUrl: string
+        let tmpFile: string
+
+        before(async function () {
+            tmpFile = path.join(os.tmpdir(), `multiweather-test-${process.pid}.json`)
+            fs.writeFileSync(tmpFile, JSON.stringify({multiweather: {auth: {filed: "file-token-789"}}}))
+            setmeup.load(tmpFile)
+
+            settings().server.watchSettings = true
+            settings().server.allowedHosts = ["localhost"]
+            settings().server.referers = {allow: [], deny: ["*.evil.com"], allowEmpty: true}
+            const srv = await server.start(0)
+            baseUrl = `http://localhost:${(srv.address() as any).port}`
+        })
+
+        after(async function () {
+            await server.stop()
+            if (tmpFile) fs.rmSync(tmpFile, {force: true})
+        })
+
+        const get = async (url: string, headers?: any) => {
+            globalThis.fetch = originalFetch
+            const res = await fetch(`${baseUrl}${url}`, {headers})
+            return {status: res.status, body: await res.json()}
+        }
+
+        it("Requires a valid key", async function () {
+            expect((await get("/now?lat=1&lon=1")).status).to.equal(401)
+            expect((await get("/now?lat=1&lon=1&key=wrong")).status).to.equal(401)
+        })
+
+        it("Only allows the configured hosts", async function () {
+            settings().server.allowedHosts = ["weather.ramadas.net"]
+            const res = await get("/now?lat=1&lon=1&key=test-token-123")
+            settings().server.allowedHosts = ["localhost"]
+            expect(res.status).to.equal(403)
+        })
+
+        it("Blocks denied referers", async function () {
+            expect((await get("/now?lat=1&lon=1&key=test-token-123", {Referer: "https://www.evil.com/page"})).status).to.equal(403)
+        })
+
+        it("Returns the weather for valid requests", async function () {
+            const original = globalThis.fetch
+            const res = await (async () => {
+                // Mock provider requests, but not the request to the local server.
+                globalThis.fetch = (async (url: string, init: any) => (url.startsWith(baseUrl) ? original(url, init) : new Response(JSON.stringify(fixture("openmeteo-now.json"))))) as any
+                const r = await fetch(`${baseUrl}/now?lat=1&lon=1&key=test-token-123&provider=openmeteo`)
+                return {status: r.status, body: await r.json()}
+            })()
+
+            expect(res.status).to.equal(200)
+            expect(res.body.provider).to.equal("openmeteo")
+        })
+
+        it("Revokes removed clients when the settings are reloaded", async function () {
+            expect((await get("/now?lat=100&lon=1&key=file-token-789")).status).to.equal(400)
+
+            fs.writeFileSync(tmpFile, JSON.stringify({multiweather: {auth: {other: "other-token-456"}}}))
+            setmeup.load(tmpFile)
+            expect((await get("/now?lat=100&lon=1&key=file-token-789")).status).to.equal(401)
+            expect((await get("/now?lat=100&lon=1&key=other-token-456")).status).to.equal(400)
+            expect((await get("/now?lat=100&lon=1&key=test-token-123")).status).to.equal(400)
+
+            // Removing the whole auth tree also revokes the file clients.
+            fs.writeFileSync(tmpFile, JSON.stringify({multiweather: {}}))
+            setmeup.load(tmpFile)
+            expect((await get("/now?lat=100&lon=1&key=other-token-456")).status).to.equal(401)
+            expect((await get("/now?lat=100&lon=1&key=test-token-123")).status).to.equal(400)
+        })
+
+        it("Rejects invalid provider names", async function () {
+            expect((await get("/now?lat=1&lon=1&key=test-token-123&provider=__proto__")).status).to.equal(400)
+        })
+    })
+})
