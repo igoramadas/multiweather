@@ -151,6 +151,18 @@
                 "deny": [],
                 "allowEmpty": true
             },
+            // Reject browser requests, identified by the Sec-Fetch-Site, Sec-Fetch-Dest or Origin headers?
+            // Sec-Fetch-Mode is not checked, as Node's built-in fetch (undici) also sends it. WebView-based
+            // apps (Capacitor, Cordova) send these headers too, so they would be blocked as well.
+            "blockBrowsers": false,
+            // Accept the token via the "key" query parameter? Set to false to only accept the Authorization
+            // header (recommended, as query strings often end up in proxy and access logs).
+            "allowQueryKey": true,
+            // HMAC request signing, using the client tokens as the signing keys (see the README). If "required"
+            // is true, only signed requests are accepted. "maxAgeSeconds" is the accepted timestamp window.
+            "signing": {"required": false, "maxAgeSeconds": 60},
+            // Per-IP rate limits, fixed windows counted per minute and hour. Set to 0 for unlimited.
+            "rateLimit": {"perMinute": 0, "perHour": 0},
             // Watch the settings files and reload them automatically when they change (auth tokens, etc).
             "watchSettings": true
         }

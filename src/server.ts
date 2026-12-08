@@ -1,7 +1,7 @@
 // MultiWeather: HTTP server
 
 import multiweather from "./index"
-import {MultiWeatherError, parseCoordinates} from "./utils"
+import {MultiWeatherError, parseCoordinates, ratePeriods} from "./utils"
 import {normalizeIp} from "./rules"
 import logger from "anyhow"
 import setmeup from "setmeup"
@@ -105,6 +105,12 @@ export class Server {
     /** Clients that were not defined via settings files (environment variables or code). */
     private nonFileAuth: {[clientId: string]: string} = {}
 
+    /** Per-IP rate limit usage, grouped by period. */
+    private requestUsage = new Map<string, {[period: string]: {window: number; count: number}}>()
+
+    /** Timer that prunes the rate limit usage. */
+    private pruneTimer: NodeJS.Timeout = null
+
     /**
      * Shortcut to the server settings.
      */
@@ -142,6 +148,9 @@ export class Server {
         })
         this.server = server
 
+        this.pruneTimer = setInterval(this.pruneRequestUsage, 60000)
+        this.pruneTimer.unref()
+
         const clients = Object.keys(setmeup.settings.multiweather.auth || {})
         if (!clients.length) {
             logger.warn("MultiWeather.Server.start", "No clients defined on the multiweather.auth settings, all requests will be denied")
@@ -157,6 +166,7 @@ export class Server {
     stop = async (): Promise<void> => {
         if (!this.server) return
 
+        clearInterval(this.pruneTimer)
         setmeup.off("load", this.onSettingsLoad)
         if (this.settings.watchSettings) setmeup.unwatch()
 
@@ -226,12 +236,14 @@ export class Server {
             this.checkHost(req)
             this.checkReferer(req)
             this.checkUserAgent(req)
+            this.checkBrowser(req)
 
             if (url.pathname != "/now" && url.pathname != "/forecast") {
                 throw new MultiWeatherError("Not found", 404)
             }
 
-            clientId = this.authenticate(this.getToken(req) || url.searchParams.get("key"))
+            this.checkRateLimit(ip)
+            clientId = this.authenticate(req, url)
 
             const params = url.searchParams
             const provider = params.get("provider") || undefined
@@ -349,6 +361,65 @@ export class Server {
     }
 
     /**
+     * Make sure the request is not coming from a browser, when blockBrowsers is enabled. Browsers always send
+     * the Sec-Fetch-Site, Sec-Fetch-Dest or Origin headers. Sec-Fetch-Mode is not checked, as Node's built-in
+     * fetch (undici) sends it on every request, so it can't be used to tell browsers and server clients apart.
+     */
+    private checkBrowser = (req: http.IncomingMessage): void => {
+        if (!this.settings.blockBrowsers) return
+        if (req.headers["sec-fetch-site"] || req.headers["sec-fetch-dest"] || req.headers.origin) {
+            throw new MultiWeatherError("Browser requests not allowed", 403)
+        }
+    }
+
+    /**
+     * Check and update the per-IP rate limit usage. Throws a 429 without counting the request
+     * if any configured limit was hit, otherwise increments the counters of the configured periods.
+     * @param ip The client IP.
+     */
+    private checkRateLimit = (ip: string): void => {
+        const limits = this.settings.rateLimit || {}
+        const now = Date.now()
+        const usage = this.requestUsage.get(ip) || {}
+        const periods: [string, number][] = []
+
+        for (const [key, ms] of ratePeriods) {
+            const limit = Number(limits[key])
+            if (!limit) continue
+            periods.push([key, ms])
+            const current = usage[key]
+            const count = current?.window == Math.floor(now / ms) ? current.count : 0
+            if (count >= limit) {
+                throw new MultiWeatherError("Too many requests", 429)
+            }
+        }
+        if (!periods.length) return
+
+        for (const [key, ms] of periods) {
+            const window = Math.floor(now / ms)
+            const current = usage[key]
+            if (current?.window == window) current.count++
+            else usage[key] = {window, count: 1}
+        }
+        this.requestUsage.set(ip, usage)
+    }
+
+    /**
+     * Delete IPs whose stored rate limit windows are all older than the current windows.
+     */
+    private pruneRequestUsage = (): void => {
+        const now = Date.now()
+
+        for (const [ip, usage] of this.requestUsage) {
+            const expired = Object.entries(usage).every(([key, current]) => {
+                const ms = ratePeriods.find(([period]) => period == key)?.[1]
+                return !ms || current.window < Math.floor(now / ms)
+            })
+            if (expired) this.requestUsage.delete(ip)
+        }
+    }
+
+    /**
      * Get the token from the Authorization header, with or without the "Bearer" prefix.
      */
     private getToken = (req: http.IncomingMessage): string => {
@@ -358,11 +429,43 @@ export class Server {
     }
 
     /**
-     * Get the client ID for the passed key (token). Throws a 401 if invalid.
-     * @param key The client token.
+     * Authenticate the request, via the signature or the client token, and return the client ID.
+     * Signed requests never send the token itself: the signature is a HMAC-SHA256 of the timestamp,
+     * method and URL, using the client token as the key. Throws a 401 if invalid.
+     * @param req The request.
+     * @param url The parsed request URL.
      */
-    private authenticate = (key: string): string => {
+    private authenticate = (req: http.IncomingMessage, url: URL): string => {
         const auth = setmeup.settings.multiweather.auth || {}
+        const signing = this.settings.signing || {}
+        const signature = req.headers["x-signature"]
+
+        if (typeof signature == "string") {
+            const invalid = (): never => {
+                throw new MultiWeatherError("Invalid signature", 401)
+            }
+            const clientIdHeader = req.headers["x-client-id"]
+            const timestampHeader = req.headers["x-timestamp"]
+            const clientId = Array.isArray(clientIdHeader) ? clientIdHeader[0] : clientIdHeader
+            const timestamp = Array.isArray(timestampHeader) ? timestampHeader[0] : timestampHeader
+
+            if (!clientId || !Object.hasOwn(auth, clientId)) invalid()
+            const token = auth[clientId]
+            if (typeof token != "string" || !token.length) invalid()
+            if (!timestamp || !/^\d{1,12}$/.test(timestamp)) invalid()
+            if (Math.abs(Math.floor(Date.now() / 1000) - parseInt(timestamp)) > (signing.maxAgeSeconds || 60)) invalid()
+
+            const payload = `${timestamp}\n${req.method.toUpperCase()}\n${req.url}`
+            const expected = crypto.createHmac("sha256", token).update(payload).digest("hex")
+            if (!safeEqual(signature, expected)) invalid()
+            return clientId
+        }
+
+        if (signing.required) {
+            throw new MultiWeatherError("Signature required", 401)
+        }
+
+        const key = this.getToken(req) || (this.settings.allowQueryKey === false ? null : url.searchParams.get("key"))
 
         if (key) {
             for (const [clientId, token] of Object.entries(auth)) {

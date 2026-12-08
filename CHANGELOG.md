@@ -1,5 +1,12 @@
 # Changelog for MultiWeather
 
+## 1.0.1
+
+- NEW! Server option `signing` for HMAC-SHA256 signed requests, so tokens are never sent over the wire.
+- NEW! Server option `blockBrowsers` to reject browser requests (Sec-Fetch-Site, Sec-Fetch-Dest or Origin headers).
+- NEW! Server option `allowQueryKey` to accept the token only via the Authorization header.
+- NEW! Server option `rateLimit` for per-IP rate limits (per minute and hour).
+
 ## 1.0.0
 
 - Initial version supporting Open-Meteo, OpenWeatherMap, Tomorrow.io, Visual Crossing, WeatherAPI.com and Bright Sky.

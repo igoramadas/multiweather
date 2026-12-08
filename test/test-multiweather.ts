@@ -7,6 +7,8 @@ import setmeup from "setmeup"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import crypto from "node:crypto"
+import http from "node:http"
 
 logger.setup("none")
 
@@ -439,6 +441,77 @@ describe("MultiWeather", function () {
 
         it("Rejects invalid provider names", async function () {
             expect((await get("/now?lat=1&lon=1&key=test-token-123&provider=__proto__")).status).to.equal(400)
+        })
+
+        it("Blocks browsers when enabled", async function () {
+            settings().server.blockBrowsers = true
+
+            // Undici refuses to send Sec-Fetch-* headers, so use node:http for that request.
+            const raw = await new Promise<http.IncomingMessage>((resolve, reject) => {
+                const req = http.get(`${baseUrl}/now?lat=100&lon=1&key=test-token-123`, {headers: {"Sec-Fetch-Site": "cross-site"}}, resolve)
+                req.on("error", reject)
+            })
+            raw.resume()
+            const secFetch = raw.statusCode
+            const origin = await get("/now?lat=100&lon=1&key=test-token-123", {Origin: "https://x.com"})
+            const plain = await get("/now?lat=100&lon=1&key=test-token-123")
+            settings().server.blockBrowsers = false
+
+            expect(secFetch).to.equal(403)
+            expect(origin.status).to.equal(403)
+            expect(plain.status).to.equal(400)
+        })
+
+        it("Ignores the query key when allowQueryKey is false", async function () {
+            settings().server.allowQueryKey = false
+            const query = await get("/now?lat=100&lon=1&key=test-token-123")
+            const header = await get("/now?lat=100&lon=1", {Authorization: "test-token-123"})
+            settings().server.allowQueryKey = true
+
+            expect(query.status).to.equal(401)
+            expect(header.status).to.equal(400)
+        })
+
+        // Sign the path with the passed token and timestamp (defaults to now).
+        const sign = (url: string, token: string, timestamp?: number) => {
+            timestamp = timestamp ?? Math.floor(Date.now() / 1000)
+            const signature = crypto.createHmac("sha256", token).update(`${timestamp}\nGET\n${url}`).digest("hex")
+            return {"X-Client-Id": "tester", "X-Timestamp": `${timestamp}`, "X-Signature": signature}
+        }
+
+        it("Authenticates signed requests", async function () {
+            const url = "/now?lat=100&lon=1"
+            const valid = await get(url, sign(url, "test-token-123"))
+            const wrong = await get(url, sign(url, "wrong-token"))
+            const expired = await get(url, sign(url, "test-token-123", Math.floor(Date.now() / 1000) - 120))
+            const unknown = await get(url, {...sign(url, "test-token-123"), "X-Client-Id": "__proto__"})
+
+            expect(valid.status).to.equal(400)
+            expect(wrong.status).to.equal(401)
+            expect(expired.status).to.equal(401)
+            expect(unknown.status).to.equal(401)
+        })
+
+        it("Requires signatures when enabled", async function () {
+            settings().server.signing = {required: true, maxAgeSeconds: 60}
+            const url = "/now?lat=100&lon=1"
+            const plain = await get(url, {Authorization: "test-token-123"})
+            const signed = await get(url, sign(url, "test-token-123"))
+            settings().server.signing = {required: false, maxAgeSeconds: 60}
+
+            expect(plain.status).to.equal(401)
+            expect(signed.status).to.equal(400)
+        })
+
+        it("Rate limits per client IP", async function () {
+            settings().server.rateLimit = {perMinute: 0, perHour: 2}
+            const statuses = []
+            for (let i = 0; i < 3; i++) {
+                statuses.push((await get("/now?lat=100&lon=1&key=test-token-123")).status)
+            }
+            settings().server.rateLimit = {perMinute: 0, perHour: 0}
+
+            expect(statuses).to.deep.equal([400, 400, 429])
         })
     })
 })
