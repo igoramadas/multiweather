@@ -130,12 +130,23 @@
             // Trust the CF-Connecting-IP, X-Forwarded-For and X-Forwarded-Host headers? Only enable this
             // if the server runs behind a trusted reverse proxy (Cloudflare, Caddy, Nginx, etc).
             "trustProxy": false,
-            // Only accept requests to these hostnames (for example "weather.ramadas.net"). Empty to allow all.
+            // Only accept requests to these hostnames (for example "weather.example.com"). Empty to allow all.
+            // Lists can also be set via environment variables as comma separated values, for example
+            // SMU_multiweather_server_allowedHosts=weather.example.com,weather2.example.com
             "allowedHosts": [],
             // Referer restrictions, matching the hostname of the Referer header. Wildcards are
-            // supported (for example "*.ramadas.net"). Requests with no Referer are allowed
+            // supported (for example "*.example.com"). Requests with no Referer are allowed
             // if "allowEmpty" is true, as mobile apps and servers usually don't send one.
             "referers": {
+                "allow": [],
+                "deny": [],
+                "allowEmpty": true
+            },
+            // User agent restrictions. Patterns must match the whole User-Agent header (case insensitive),
+            // and "*" matches anything, for example "MyAndroidApp 1.0.0/Gecko*" or "MyAndroidApp *".
+            // Requests with no User-Agent are allowed if "allowEmpty" is true. As user agents can contain commas,
+            // set these lists via environment variables as JSON arrays, for example '["MyAndroidApp *"]'.
+            "userAgents": {
                 "allow": [],
                 "deny": [],
                 "allowEmpty": true

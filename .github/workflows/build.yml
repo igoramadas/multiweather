@@ -30,3 +30,20 @@ jobs:
                   bun-version: latest
             - run: npm ci
             - run: npm run test-bun
+    docker:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+            - uses: docker/setup-buildx-action@v4
+            - uses: docker/build-push-action@v7
+              with:
+                  context: .
+                  push: false
+                  load: true
+                  tags: multiweather:test
+            - name: Smoke test
+              run: |
+                  docker run -d --name mw -p 8080:8080 -e SMU_multiweather_auth_ci=citoken multiweather:test
+                  for i in $(seq 1 15); do curl -fsS http://127.0.0.1:8080/health && break; sleep 1; done
+                  test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8080/now?lat=100&lon=1' -H 'Authorization: Bearer citoken')" = "400"
+                  docker logs mw

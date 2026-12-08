@@ -1,0 +1,135 @@
+name: Docker image
+on:
+    push:
+        branches:
+            - master
+        # Skip pushes that only touch docs, agent instructions or CI config (run manually via workflow_dispatch if needed)
+        paths-ignore:
+            - "**.md"
+            - ".agents/**"
+            - ".github/**"
+    workflow_dispatch:
+concurrency:
+    group: docker-${{ github.ref }}
+    cancel-in-progress: true
+jobs:
+    test:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.x
+                  cache: "npm"
+            - run: npm ci
+            - run: npm test
+    build:
+        needs: test
+        name: build (${{ matrix.arch }})
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 30
+        permissions:
+            contents: read
+            packages: write
+        strategy:
+            fail-fast: true
+            matrix:
+                arch: [amd64, arm64]
+                include:
+                    - arch: amd64
+                      runner: ubuntu-latest
+                    - arch: arm64
+                      runner: ubuntu-26.04-arm
+        steps:
+            - uses: actions/checkout@v7
+            - id: image
+              run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/multiweather" >> "$GITHUB_OUTPUT"
+            - uses: docker/setup-buildx-action@v4
+            - uses: docker/login-action@v4
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+            - id: build
+              uses: docker/build-push-action@v7
+              with:
+                  context: .
+                  platforms: linux/${{ matrix.arch }}
+                  outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
+                  cache-from: type=gha,scope=${{ matrix.arch }}
+                  cache-to: type=gha,scope=${{ matrix.arch }},mode=max
+            - name: Export digest
+              run: |
+                  mkdir -p "${RUNNER_TEMP}/digests"
+                  digest="${{ steps.build.outputs.digest }}"
+                  touch "${RUNNER_TEMP}/digests/${digest#sha256:}"
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: digests-${{ matrix.arch }}
+                  path: ${{ runner.temp }}/digests/*
+                  if-no-files-found: error
+                  retention-days: 1
+    publish:
+        needs: build
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        permissions:
+            contents: read
+            packages: write
+        env:
+            DOKPLOY_ENABLED: ${{ secrets.DOKPLOY_API_KEY != '' && secrets.DOKPLOY_URL != '' && secrets.DOKPLOY_APP_ID != '' }}
+            HEALTHCHECK_ENABLED: ${{ secrets.MULTIWEATHER_URL != '' }}
+        steps:
+            - id: image
+              run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/multiweather" >> "$GITHUB_OUTPUT"
+            - uses: actions/download-artifact@v8
+              with:
+                  path: ${{ runner.temp }}/digests
+                  pattern: digests-*
+                  merge-multiple: true
+            - uses: docker/setup-buildx-action@v4
+            - uses: docker/login-action@v4
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+            - name: Create multi-arch manifest
+              working-directory: ${{ runner.temp }}/digests
+              run: |
+                  image="${{ steps.image.outputs.name }}"
+                  docker buildx imagetools create \
+                    -t "${image}:${{ github.sha }}" \
+                    -t "${image}:latest" \
+                    $(printf "${image}@sha256:%s " *)
+            - name: Inspect image
+              run: docker buildx imagetools inspect "${{ steps.image.outputs.name }}:${{ github.sha }}"
+            - name: Redeploy in Dokploy
+              if: env.DOKPLOY_ENABLED == 'true'
+              env:
+                  DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
+                  DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+                  DOKPLOY_APP_ID: ${{ secrets.DOKPLOY_APP_ID }}
+              run: |
+                  curl -fsSL -X POST "${DOKPLOY_URL}/api/application.deploy" \
+                    -H "x-api-key: ${DOKPLOY_API_KEY}" \
+                    -H "Content-Type: application/json" \
+                    -d "{\"applicationId\": \"${DOKPLOY_APP_ID}\"}"
+            # The URL is kept as a secret (masked in logs). Dokploy deploys asynchronously, so wait a bit first.
+            - name: Health check
+              if: env.DOKPLOY_ENABLED == 'true' && env.HEALTHCHECK_ENABLED == 'true'
+              env:
+                  MULTIWEATHER_URL: ${{ secrets.MULTIWEATHER_URL }}
+              run: |
+                  sleep 60
+                  for i in $(seq 1 12); do
+                    if curl -fsS --max-time 10 "${MULTIWEATHER_URL%/}/health" > /dev/null; then
+                      echo "Service is healthy"
+                      exit 0
+                    fi
+                    echo "Not healthy yet, attempt ${i}"
+                    sleep 10
+                  done
+                  echo "::error::Health check failed"
+                  exit 1

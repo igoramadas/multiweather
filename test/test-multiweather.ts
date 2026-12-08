@@ -11,7 +11,7 @@ import path from "node:path"
 logger.setup("none")
 
 import multiweather from "../src/index"
-import server from "../src/server"
+import server, {matchWildcard, toList} from "../src/server"
 import {getPreferredProviders} from "../src/rules"
 
 const fixture = (name: string) => JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", name), "utf8"))
@@ -337,11 +337,71 @@ describe("MultiWeather", function () {
             expect((await get("/now?lat=1&lon=1&key=wrong")).status).to.equal(401)
         })
 
+        it("Accepts the key via the Authorization header", async function () {
+            // Invalid coordinates (400) means the client was authenticated.
+            expect((await get("/now?lat=100&lon=1", {Authorization: "Bearer test-token-123"})).status).to.equal(400)
+            expect((await get("/now?lat=100&lon=1", {Authorization: "test-token-123"})).status).to.equal(400)
+            expect((await get("/now?lat=100&lon=1", {Authorization: "Bearer wrong"})).status).to.equal(401)
+        })
+
         it("Only allows the configured hosts", async function () {
-            settings().server.allowedHosts = ["weather.ramadas.net"]
+            settings().server.allowedHosts = ["weather.example.com"]
             const res = await get("/now?lat=1&lon=1&key=test-token-123")
             settings().server.allowedHosts = ["localhost"]
             expect(res.status).to.equal(403)
+        })
+
+        it("Matches user agents with wildcards", function () {
+            expect(matchWildcard("MyAndroidApp 1.0.0/Gecko 123", ["MyAndroidApp 1.0.0/Gecko*"])).to.be.true
+            expect(matchWildcard("myandroidapp 1.0.0/gecko", ["MyAndroidApp 1.0.0/Gecko*"])).to.be.true
+            expect(matchWildcard("MyAndroidApp 1.0.1/Gecko", ["MyAndroidApp 1.0.0/Gecko*"])).to.be.false
+            expect(matchWildcard("Evil MyAndroidApp 1.0.0/Gecko", ["MyAndroidApp 1.0.0/Gecko*"])).to.be.false
+            expect(matchWildcard("MyAndroidApp 1x0x0/Gecko", ["MyAndroidApp 1.0.0/Gecko*"])).to.be.false
+            expect(matchWildcard("App (Linux) 2.0", ["App (*) *"])).to.be.true
+        })
+
+        it("Matches user agents with multiple wildcards", function () {
+            expect(matchWildcard("Mozilla/5.0 (X11; Linux) Gecko/2010 Firefox/99", ["Mozilla*Linux*Gecko*Firefox*"])).to.be.true
+            expect(matchWildcard("abc", ["a*b*c"])).to.be.true
+            expect(matchWildcard("ab", ["a*b*b"])).to.be.false
+            expect(matchWildcard("abc", ["a**c"])).to.be.true
+            expect(matchWildcard("abc", ["*"])).to.be.true
+            expect(matchWildcard("", ["*"])).to.be.true
+            expect(matchWildcard("aXb", ["a*b*c"])).to.be.false
+            expect(matchWildcard("Gecko Linux", ["*Linux*Gecko*"])).to.be.false
+            expect(matchWildcard("a1b", ["a*1*b"])).to.be.true
+            expect(matchWildcard("a1", ["a*1*1"])).to.be.false
+        })
+
+        it("Does not backtrack catastrophically on multiple wildcards", function () {
+            const pattern = "*a*a*a*a*a*a*a*a*a*a*a*a*b"
+            const start = Date.now()
+            expect(matchWildcard("a".repeat(5000) + "c", [pattern])).to.be.false
+            expect(matchWildcard("a".repeat(5000), [pattern])).to.be.false
+            expect(Date.now() - start).to.be.below(500)
+        })
+
+        it("Restricts user agents", async function () {
+            settings().server.userAgents = {allow: ["MyAndroidApp *"], deny: ["MyAndroidApp 0.*"], allowEmpty: true}
+            const allowed = await get("/now?lat=100&lon=1&key=test-token-123", {"User-Agent": "MyAndroidApp 1.0.0"})
+            const denied = await get("/now?lat=100&lon=1&key=test-token-123", {"User-Agent": "MyAndroidApp 0.9.0"})
+            const other = await get("/now?lat=100&lon=1&key=test-token-123", {"User-Agent": "curl/8.0"})
+            settings().server.userAgents = {allow: [], deny: [], allowEmpty: true}
+
+            expect(allowed.status).to.equal(400)
+            expect(denied.status).to.equal(403)
+            expect(other.status).to.equal(403)
+        })
+
+        it("Accepts lists set via environment variables", async function () {
+            expect(toList("a.example.com, b.example.com")).to.deep.equal(["a.example.com", "b.example.com"])
+            expect(toList("Mozilla/5.0 (KHTML, like Gecko)", false)).to.deep.equal(["Mozilla/5.0 (KHTML, like Gecko)"])
+            expect(toList('["App (KHTML, like Gecko) *"]', false)).to.deep.equal(["App (KHTML, like Gecko) *"])
+
+            settings().server.allowedHosts = "weather.example.com,localhost"
+            const res = await get("/now?lat=100&lon=1&key=test-token-123")
+            settings().server.allowedHosts = ["localhost"]
+            expect(res.status).to.equal(400)
         })
 
         it("Blocks denied referers", async function () {

@@ -12,7 +12,28 @@ import path from "node:path"
 import {AddressInfo} from "node:net"
 
 /**
- * Check if the hostname matches any of the patterns. Wildcards are supported ("*.ramadas.net" or "*").
+ * Get a list from settings, which can be an array, a JSON array string, or (if split is true) a comma separated
+ * string, as lists set via environment variables are loaded as strings.
+ * @param value The setting value.
+ * @param split Split strings by comma? Default is true.
+ */
+export const toList = (value: any, split: boolean = true): string[] => {
+    if (Array.isArray(value)) return value.map((v) => `${v}`.trim()).filter((v) => v)
+    if (typeof value != "string" || !value.trim()) return []
+
+    if (value.trim().startsWith("[")) {
+        try {
+            return toList(JSON.parse(value), split)
+        } catch {
+            throw new MultiWeatherError("Invalid list on settings", 500)
+        }
+    }
+
+    return (split ? value.split(",") : [value]).map((v) => v.trim()).filter((v) => v)
+}
+
+/**
+ * Check if the hostname matches any of the patterns. Wildcards are supported ("*.example.com" or "*").
  * @param hostname The hostname.
  * @param patterns List of hostnames or wildcard patterns.
  */
@@ -24,6 +45,38 @@ export const matchHostname = (hostname: string, patterns: string[]): boolean => 
         if (pattern == "*") return true
         if (pattern.startsWith("*.")) return hostname.endsWith(pattern.substring(1))
         return hostname == pattern
+    })
+}
+
+/**
+ * Check if the value matches any of the patterns, where "*" matches any sequence of characters.
+ * Patterns must match the whole value, and are case insensitive.
+ * @param value The value, for example a User-Agent.
+ * @param patterns List of patterns, for example "MyAndroidApp 1.0.0/Gecko*".
+ */
+export const matchWildcard = (value: string, patterns: string[]): boolean => {
+    const lowerValue = (value || "").toLowerCase()
+
+    return (patterns || []).some((pattern) => {
+        const parts = pattern.trim().toLowerCase().split("*")
+        if (parts.length == 1) return lowerValue == parts[0]
+
+        // Linear matching without regular expressions, to avoid catastrophic backtracking.
+        const prefix = parts[0]
+        const suffix = parts[parts.length - 1]
+        if (lowerValue.length < prefix.length + suffix.length) return false
+        if (!lowerValue.startsWith(prefix) || !lowerValue.endsWith(suffix)) return false
+
+        const end = lowerValue.length - suffix.length
+        let pos = prefix.length
+        for (let i = 1; i < parts.length - 1; i++) {
+            if (!parts[i]) continue
+            const idx = lowerValue.indexOf(parts[i], pos)
+            if (idx < 0 || idx + parts[i].length > end) return false
+            pos = idx + parts[i].length
+        }
+
+        return true
     })
 }
 
@@ -172,12 +225,13 @@ export class Server {
 
             this.checkHost(req)
             this.checkReferer(req)
+            this.checkUserAgent(req)
 
             if (url.pathname != "/now" && url.pathname != "/forecast") {
                 throw new MultiWeatherError("Not found", 404)
             }
 
-            clientId = this.authenticate(url.searchParams.get("key"))
+            clientId = this.authenticate(this.getToken(req) || url.searchParams.get("key"))
 
             const params = url.searchParams
             const provider = params.get("provider") || undefined
@@ -236,7 +290,7 @@ export class Server {
      * Make sure the request was made to an allowed hostname.
      */
     private checkHost = (req: http.IncomingMessage): void => {
-        const allowedHosts: string[] = this.settings.allowedHosts || []
+        const allowedHosts = toList(this.settings.allowedHosts)
         if (!allowedHosts.length) return
 
         const forwardedHost = this.settings.trustProxy ? req.headers["x-forwarded-host"] : null
@@ -253,8 +307,8 @@ export class Server {
      */
     private checkReferer = (req: http.IncomingMessage): void => {
         const referers = this.settings.referers || {}
-        const allow: string[] = referers.allow || []
-        const deny: string[] = referers.deny || []
+        const allow = toList(referers.allow)
+        const deny = toList(referers.deny)
         const referer = req.headers.referer
 
         if (!referer) {
@@ -273,6 +327,34 @@ export class Server {
         if (matchHostname(hostname, deny) || (allow.length && !matchHostname(hostname, allow))) {
             throw new MultiWeatherError("Referer not allowed", 403)
         }
+    }
+
+    /**
+     * Make sure the request user agent is allowed.
+     */
+    private checkUserAgent = (req: http.IncomingMessage): void => {
+        const userAgents = this.settings.userAgents || {}
+        const allow = toList(userAgents.allow, false)
+        const deny = toList(userAgents.deny, false)
+        const userAgent = req.headers["user-agent"]?.trim()
+
+        if (!userAgent) {
+            if (userAgents.allowEmpty === false) throw new MultiWeatherError("User agent required", 403)
+            return
+        }
+
+        if (matchWildcard(userAgent, deny) || (allow.length && !matchWildcard(userAgent, allow))) {
+            throw new MultiWeatherError("User agent not allowed", 403)
+        }
+    }
+
+    /**
+     * Get the token from the Authorization header, with or without the "Bearer" prefix.
+     */
+    private getToken = (req: http.IncomingMessage): string => {
+        const header = req.headers.authorization?.trim()
+        if (!header) return null
+        return header.replace(/^bearer\s+/i, "").trim() || null
     }
 
     /**
