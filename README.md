@@ -83,7 +83,7 @@ The server loads the settings files from the current folder (`settings.json`, `s
         },
         "server": {
             "trustProxy": true,
-            "allowedHosts": ["weather.ramadas.net"]
+            "allowedHosts": ["weather.example.com"]
         }
     }
 }
@@ -102,21 +102,21 @@ The settings files are watched by default (`server.watchSettings`), so tokens ca
 | `GET /health`   |                                                | Health check, no authentication needed.             |
 
 ```bash
-curl "https://weather.ramadas.net/now?key=TOKEN&lat=52.3676&lon=4.9041"
-curl "https://weather.ramadas.net/forecast?key=TOKEN&lat=52.3676&lon=4.9041&days=5&provider=openmeteo"
+curl "https://weather.example.com/now?key=TOKEN&lat=52.3676&lon=4.9041"
+curl "https://weather.example.com/forecast?key=TOKEN&lat=52.3676&lon=4.9041&days=5&provider=openmeteo"
 ```
 
 The token can also be passed via the `Authorization` header, with or without the `Bearer` prefix, instead of the `key` parameter. If both are set, the header wins. Prefer the header, as URLs (and their query strings) often end up in proxy and access logs.
 
 ```bash
-curl -H "Authorization: Bearer TOKEN" "https://weather.ramadas.net/now?lat=52.3676&lon=4.9041"
+curl -H "Authorization: Bearer TOKEN" "https://weather.example.com/now?lat=52.3676&lon=4.9041"
 ```
 
 Errors are returned as `{"error": "message"}` with the matching HTTP status code (400, 401, 403, 404, 405, 429, 502, 503).
 
 ### Server security
 
-- `server.allowedHosts`: only accept requests to these hostnames (Host header), so the server can't be used via other CNAMEs. Wildcards like `*.ramadas.net` are supported.
+- `server.allowedHosts`: only accept requests to these hostnames (Host header), so the server can't be used via other CNAMEs. Wildcards like `*.example.com` are supported.
 - `server.referers.allow` / `server.referers.deny`: allow or deny requests based on the Referer hostname. Requests without a Referer are allowed if `server.referers.allowEmpty` is true (default), as mobile apps don't send one.
 - `server.userAgents.allow` / `server.userAgents.deny`: allow or deny requests based on the User-Agent header. Patterns must match the whole User-Agent (case insensitive), and `*` matches anything, for example `"MyAndroidApp 1.0.0/Gecko*"` or `"MyAndroidApp *"`. Requests without a User-Agent are allowed if `server.userAgents.allowEmpty` is true (default). Keep in mind that the User-Agent is easy to spoof, so this is a filter, not a replacement for the tokens.
 - `server.trustProxy`: enable when running behind a reverse proxy (Cloudflare, Caddy, Nginx), so the client IP is taken from `CF-Connecting-IP` / `X-Forwarded-For`, and the host from `X-Forwarded-Host`. Keep disabled if the server is exposed directly, as these headers can be spoofed.
@@ -129,6 +129,27 @@ docker run -p 8080:8080 -e SMU_multiweather_auth_android=TOKEN -e SMU_multiweath
 ```
 
 Or mount your secrets file with `-v ./settings.secret.json:/app/settings.secret.json:ro`. If the file is encrypted, also set the `SMU_CRYPTO_KEY` environment variable. The container healthcheck expects the default port 8080.
+
+### Deploying with Dokploy
+
+Pushes to `master` run the `Docker image` workflow, which tests and builds a multi-arch image (amd64 and arm64), publishes it to `ghcr.io/OWNER/multiweather` (tags `latest` and the commit SHA), and triggers a redeploy on Dokploy. It needs these repository secrets:
+
+- `DOKPLOY_URL`: URL of the Dokploy instance.
+- `DOKPLOY_API_KEY`: Dokploy API key.
+- `DOKPLOY_APP_ID`: ID of the Dokploy application.
+- `MULTIWEATHER_URL`: optional, public URL of the service, used for a health check after the deployment.
+
+On Dokploy, create a Docker application using the `ghcr.io/OWNER/multiweather:latest` image (with registry credentials if the package is private), and point the domain to the container port 8080. Set the settings via environment variables, for example:
+
+```bash
+SMU_multiweather_auth_android=a-long-random-token
+SMU_multiweather_providers_weatherapi_secret=my-weatherapi-key
+SMU_multiweather_server_trustProxy=true
+SMU_multiweather_server_allowedHosts=weather.example.com
+SMU_multiweather_server_userAgents_allow=["MyAndroidApp *"]
+```
+
+Lists can be set as comma separated values, or as JSON arrays (needed for user agents, as they might contain commas). Enable `trustProxy` only if the container is reachable exclusively via the Dokploy proxy.
 
 ## Preferred providers
 
