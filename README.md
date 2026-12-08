@@ -124,22 +124,28 @@ Errors are returned as `{"error": "message"}` with the matching HTTP status code
 ### Docker
 
 ```bash
+docker run -p 8080:8080 -e SMU_multiweather_auth_android=TOKEN -e SMU_multiweather_providers_weatherapi_secret=KEY ghcr.io/igoramadas/multiweather:latest
+```
+
+Or build and run locally:
+
+```bash
 docker build -t multiweather .
 docker run -p 8080:8080 -e SMU_multiweather_auth_android=TOKEN -e SMU_multiweather_providers_weatherapi_secret=KEY multiweather
 ```
 
-Or mount your secrets file with `-v ./settings.secret.json:/app/settings.secret.json:ro`. If the file is encrypted, also set the `SMU_CRYPTO_KEY` environment variable. The container healthcheck expects the default port 8080.
+Published tags are `latest`, the full version `X.Y.Z` (for example `1.0.0`), the minor version `X.Y` (newest patch of that minor), and the commit SHA. You can also mount your secrets file with `-v ./settings.secret.json:/app/settings.secret.json:ro`. If the file is encrypted, also set the `SMU_CRYPTO_KEY` environment variable. The container healthcheck expects the default port 8080.
 
 ### Deploying with Dokploy
 
-Pushes to `master` run the `Docker image` workflow, which tests and builds a multi-arch image (amd64 and arm64), publishes it to `ghcr.io/OWNER/multiweather` (tags `latest` and the commit SHA), and triggers a redeploy on Dokploy. It needs these repository secrets:
+Pushes to `master` run the `Docker image` workflow, which tests and builds a multi-arch image (amd64 and arm64), publishes it to `ghcr.io/igoramadas/multiweather` (tags `latest`, `X.Y.Z`, `X.Y` and the commit SHA), and triggers a redeploy on Dokploy. It needs these repository secrets:
 
 - `DOKPLOY_URL`: URL of the Dokploy instance.
 - `DOKPLOY_API_KEY`: Dokploy API key.
 - `DOKPLOY_APP_ID`: ID of the Dokploy application.
 - `MULTIWEATHER_URL`: optional, public URL of the service, used for a health check after the deployment.
 
-On Dokploy, create a Docker application using the `ghcr.io/OWNER/multiweather:latest` image (with registry credentials if the package is private), and point the domain to the container port 8080. Set the settings via environment variables, for example:
+On Dokploy, create a Docker application using the `ghcr.io/igoramadas/multiweather:latest` image, and point the domain to the container port 8080. Set the settings via environment variables, for example:
 
 ```bash
 SMU_multiweather_auth_android=a-long-random-token

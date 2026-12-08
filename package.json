@@ -59,6 +59,7 @@
         "build-test": "tsc -p tsconfig-test.json",
         "clean": "rm -rf ./lib && rm -rf ./lib-test && rm -rf ./coverage",
         "prebuild": "rm -rf ./lib ./lib-test",
+        "prepublishOnly": "npm test",
         "start": "node ./lib/cli.js",
         "test": "npm run build && npm run build-test && mocha ./test/*.ts",
         "test-bun": "npm run build && npm run build-test && bun --bun run mocha ./test/*.ts"

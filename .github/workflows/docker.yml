@@ -82,6 +82,7 @@ jobs:
             DOKPLOY_ENABLED: ${{ secrets.DOKPLOY_API_KEY != '' && secrets.DOKPLOY_URL != '' && secrets.DOKPLOY_APP_ID != '' }}
             HEALTHCHECK_ENABLED: ${{ secrets.MULTIWEATHER_URL != '' }}
         steps:
+            - uses: actions/checkout@v7
             - id: image
               run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/multiweather" >> "$GITHUB_OUTPUT"
             - uses: actions/download-artifact@v8
@@ -99,10 +100,24 @@ jobs:
               working-directory: ${{ runner.temp }}/digests
               run: |
                   image="${{ steps.image.outputs.name }}"
+                  version="$(jq -r .version "${GITHUB_WORKSPACE}/package.json")"
+                  minor="${version%.*}"
+                  tag_names="${image}:${{ github.sha }} ${image}:latest"
+                  tags=(-t "${image}:${{ github.sha }}" -t "${image}:latest")
+                  if docker buildx imagetools inspect "${image}:${version}" > /dev/null 2>&1; then
+                    echo "Version tag ${image}:${version} already exists, skipping version tags"
+                  else
+                    tags+=(-t "${image}:${version}" -t "${image}:${minor}")
+                    tag_names="${tag_names} ${image}:${version} ${image}:${minor}"
+                  fi
+                  echo "Creating manifest with tags: ${tag_names}"
+                  digests=()
+                  for digest in *; do
+                    digests+=("${image}@sha256:${digest}")
+                  done
                   docker buildx imagetools create \
-                    -t "${image}:${{ github.sha }}" \
-                    -t "${image}:latest" \
-                    $(printf "${image}@sha256:%s " *)
+                    "${tags[@]}" \
+                    "${digests[@]}"
             - name: Inspect image
               run: docker buildx imagetools inspect "${{ steps.image.outputs.name }}:${{ github.sha }}"
             - name: Redeploy in Dokploy
