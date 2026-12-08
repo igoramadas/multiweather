@@ -140,6 +140,14 @@
                 "deny": [],
                 "allowEmpty": true
             },
+            // User agent restrictions. Patterns must match the whole User-Agent header (case insensitive),
+            // and "*" matches anything, for example "MyAndroidApp 1.0.0/Gecko*" or "MyAndroidApp *".
+            // Requests with no User-Agent are allowed if "allowEmpty" is true.
+            "userAgents": {
+                "allow": [],
+                "deny": [],
+                "allowEmpty": true
+            },
             // Watch the settings files and reload them automatically when they change (auth tokens, etc).
             "watchSettings": true
         }

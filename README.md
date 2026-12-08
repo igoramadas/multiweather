@@ -118,6 +118,7 @@ Errors are returned as `{"error": "message"}` with the matching HTTP status code
 
 - `server.allowedHosts`: only accept requests to these hostnames (Host header), so the server can't be used via other CNAMEs. Wildcards like `*.ramadas.net` are supported.
 - `server.referers.allow` / `server.referers.deny`: allow or deny requests based on the Referer hostname. Requests without a Referer are allowed if `server.referers.allowEmpty` is true (default), as mobile apps don't send one.
+- `server.userAgents.allow` / `server.userAgents.deny`: allow or deny requests based on the User-Agent header. Patterns must match the whole User-Agent (case insensitive), and `*` matches anything, for example `"MyAndroidApp 1.0.0/Gecko*"` or `"MyAndroidApp *"`. Requests without a User-Agent are allowed if `server.userAgents.allowEmpty` is true (default). Keep in mind that the User-Agent is easy to spoof, so this is a filter, not a replacement for the tokens.
 - `server.trustProxy`: enable when running behind a reverse proxy (Cloudflare, Caddy, Nginx), so the client IP is taken from `CF-Connecting-IP` / `X-Forwarded-For`, and the host from `X-Forwarded-Host`. Keep disabled if the server is exposed directly, as these headers can be spoofed.
 
 ### Docker

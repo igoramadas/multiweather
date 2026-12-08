@@ -28,6 +28,23 @@ export const matchHostname = (hostname: string, patterns: string[]): boolean => 
 }
 
 /**
+ * Check if the value matches any of the patterns, where "*" matches any sequence of characters.
+ * Patterns must match the whole value, and are case insensitive.
+ * @param value The value, for example a User-Agent.
+ * @param patterns List of patterns, for example "MyAndroidApp 1.0.0/Gecko*".
+ */
+export const matchWildcard = (value: string, patterns: string[]): boolean => {
+    return (patterns || []).some((pattern) => {
+        const regex = pattern
+            .trim()
+            .split("*")
+            .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+            .join(".*")
+        return new RegExp(`^${regex}$`, "is").test(value || "")
+    })
+}
+
+/**
  * Timing safe comparison of two strings.
  */
 const safeEqual = (a: string, b: string): boolean => {
@@ -172,6 +189,7 @@ export class Server {
 
             this.checkHost(req)
             this.checkReferer(req)
+            this.checkUserAgent(req)
 
             if (url.pathname != "/now" && url.pathname != "/forecast") {
                 throw new MultiWeatherError("Not found", 404)
@@ -272,6 +290,25 @@ export class Server {
 
         if (matchHostname(hostname, deny) || (allow.length && !matchHostname(hostname, allow))) {
             throw new MultiWeatherError("Referer not allowed", 403)
+        }
+    }
+
+    /**
+     * Make sure the request user agent is allowed.
+     */
+    private checkUserAgent = (req: http.IncomingMessage): void => {
+        const userAgents = this.settings.userAgents || {}
+        const allow: string[] = userAgents.allow || []
+        const deny: string[] = userAgents.deny || []
+        const userAgent = req.headers["user-agent"]?.trim()
+
+        if (!userAgent) {
+            if (userAgents.allowEmpty === false) throw new MultiWeatherError("User agent required", 403)
+            return
+        }
+
+        if (matchWildcard(userAgent, deny) || (allow.length && !matchWildcard(userAgent, allow))) {
+            throw new MultiWeatherError("User agent not allowed", 403)
         }
     }
 

@@ -11,7 +11,7 @@ import path from "node:path"
 logger.setup("none")
 
 import multiweather from "../src/index"
-import server from "../src/server"
+import server, {matchWildcard} from "../src/server"
 import {getPreferredProviders} from "../src/rules"
 
 const fixture = (name: string) => JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", name), "utf8"))
@@ -349,6 +349,27 @@ describe("MultiWeather", function () {
             const res = await get("/now?lat=1&lon=1&key=test-token-123")
             settings().server.allowedHosts = ["localhost"]
             expect(res.status).to.equal(403)
+        })
+
+        it("Matches user agents with wildcards", function () {
+            expect(matchWildcard("MyAndroidApp 1.0.0/Gecko 123", ["MyAndroidApp 1.0.0/Gecko*"])).to.be.true
+            expect(matchWildcard("myandroidapp 1.0.0/gecko", ["MyAndroidApp 1.0.0/Gecko*"])).to.be.true
+            expect(matchWildcard("MyAndroidApp 1.0.1/Gecko", ["MyAndroidApp 1.0.0/Gecko*"])).to.be.false
+            expect(matchWildcard("Evil MyAndroidApp 1.0.0/Gecko", ["MyAndroidApp 1.0.0/Gecko*"])).to.be.false
+            expect(matchWildcard("MyAndroidApp 1x0x0/Gecko", ["MyAndroidApp 1.0.0/Gecko*"])).to.be.false
+            expect(matchWildcard("App (Linux) 2.0", ["App (*) *"])).to.be.true
+        })
+
+        it("Restricts user agents", async function () {
+            settings().server.userAgents = {allow: ["MyAndroidApp *"], deny: ["MyAndroidApp 0.*"], allowEmpty: true}
+            const allowed = await get("/now?lat=100&lon=1&key=test-token-123", {"User-Agent": "MyAndroidApp 1.0.0"})
+            const denied = await get("/now?lat=100&lon=1&key=test-token-123", {"User-Agent": "MyAndroidApp 0.9.0"})
+            const other = await get("/now?lat=100&lon=1&key=test-token-123", {"User-Agent": "curl/8.0"})
+            settings().server.userAgents = {allow: [], deny: [], allowEmpty: true}
+
+            expect(allowed.status).to.equal(400)
+            expect(denied.status).to.equal(403)
+            expect(other.status).to.equal(403)
         })
 
         it("Blocks denied referers", async function () {
