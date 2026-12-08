@@ -313,8 +313,8 @@ export class Server {
     }
 
     /**
-     * Get the client IP. If trustProxy is enabled, it comes from the CF-Connecting-IP header (only if
-     * trustCloudflare is also enabled) or from the X-Forwarded-For header, counting "proxyHops" entries
+     * Get the client IP. If trustProxy is enabled, it comes from the CF-Connecting-IP header (Cloudflare),
+     * or from the X-Forwarded-For header, counting "proxyHops" entries
      * from the right, as that is the value appended by the nearest trusted proxy. Entries further to the
      * left can be set by the client, so they are never used. Invalid values fall back to the socket address.
      */
@@ -325,10 +325,8 @@ export class Server {
                 return (Array.isArray(value) ? value.join(",") : value) || ""
             }
 
-            if (this.settings.trustCloudflare) {
-                const cfIp = header("cf-connecting-ip").trim()
-                if (isIP(cfIp)) return normalizeIp(cfIp)
-            }
+            const cfIp = header("cf-connecting-ip").trim()
+            if (isIP(cfIp)) return normalizeIp(cfIp)
 
             const entries = header("x-forwarded-for").split(",").map((v) => v.trim())
             const hops = Math.max(1, Math.floor(Number(this.settings.proxyHops)) || 1)

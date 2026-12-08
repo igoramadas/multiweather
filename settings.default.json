@@ -127,15 +127,12 @@
             "port": 8080,
             // Set to an IP to bind to a specific interface, or null to listen on all.
             "host": null,
-            // Trust the X-Forwarded-For and X-Forwarded-Host headers? Only enable this if the server runs
-            // behind a trusted reverse proxy (Caddy, Nginx, Traefik, etc) and is not reachable directly.
+            // Trust the CF-Connecting-IP, X-Forwarded-For and X-Forwarded-Host headers? Only enable this if the server
+            // runs behind a trusted reverse proxy (Cloudflare, Caddy, Nginx, etc) and is not reachable directly.
             "trustProxy": false,
             // Number of trusted proxies in front of the server. The client IP is the X-Forwarded-For entry
             // that many positions from the right (entries to the left can be forged by clients).
             "proxyHops": 1,
-            // Also trust the CF-Connecting-IP header? Only enable this if the server is reachable exclusively
-            // via Cloudflare (or a proxy that overwrites this header), as other proxies forward it untouched.
-            "trustCloudflare": false,
             // Only accept requests to these hostnames (for example "weather.example.com"). Empty to allow all.
             // Lists can also be set via environment variables as comma separated values, for example
             // SMU_multiweather_server_allowedHosts=weather.example.com,weather2.example.com

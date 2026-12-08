@@ -517,14 +517,13 @@ describe("MultiWeather", function () {
         it("Takes the client IP from trusted proxy headers only", function () {
             const req = (headers: any) => ({headers, socket: {remoteAddress: "10.0.0.1"}}) as any
             const original = {...settings().server}
-            const forged = {"x-forwarded-for": "6.6.6.6, 1.2.3.4", "cf-connecting-ip": "7.7.7.7"}
+            const forged = {"x-forwarded-for": "6.6.6.6, 1.2.3.4"}
 
             settings().server.trustProxy = false
-            expect(server.getClientIp(req(forged))).to.equal("10.0.0.1")
+            expect(server.getClientIp(req({...forged, "cf-connecting-ip": "7.7.7.7"}))).to.equal("10.0.0.1")
 
             settings().server.trustProxy = true
             settings().server.proxyHops = 1
-            settings().server.trustCloudflare = false
             expect(server.getClientIp(req(forged))).to.equal("1.2.3.4")
             expect(server.getClientIp(req({"x-forwarded-for": "not-an-ip"}))).to.equal("10.0.0.1")
             expect(server.getClientIp(req({}))).to.equal("10.0.0.1")
@@ -535,8 +534,7 @@ describe("MultiWeather", function () {
             expect(server.getClientIp(req(forged))).to.equal("10.0.0.1")
 
             settings().server.proxyHops = 1
-            settings().server.trustCloudflare = true
-            expect(server.getClientIp(req(forged))).to.equal("7.7.7.7")
+            expect(server.getClientIp(req({...forged, "cf-connecting-ip": "7.7.7.7"}))).to.equal("7.7.7.7")
             expect(server.getClientIp(req({...forged, "cf-connecting-ip": "garbage"}))).to.equal("1.2.3.4")
 
             Object.assign(settings().server, original)
