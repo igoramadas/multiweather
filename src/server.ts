@@ -177,7 +177,7 @@ export class Server {
                 throw new MultiWeatherError("Not found", 404)
             }
 
-            clientId = this.authenticate(url.searchParams.get("key"))
+            clientId = this.authenticate(this.getToken(req) || url.searchParams.get("key"))
 
             const params = url.searchParams
             const provider = params.get("provider") || undefined
@@ -273,6 +273,15 @@ export class Server {
         if (matchHostname(hostname, deny) || (allow.length && !matchHostname(hostname, allow))) {
             throw new MultiWeatherError("Referer not allowed", 403)
         }
+    }
+
+    /**
+     * Get the token from the Authorization header, with or without the "Bearer" prefix.
+     */
+    private getToken = (req: http.IncomingMessage): string => {
+        const header = req.headers.authorization?.trim()
+        if (!header) return null
+        return header.replace(/^bearer\s+/i, "").trim() || null
     }
 
     /**

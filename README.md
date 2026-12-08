@@ -95,15 +95,21 @@ The settings files are watched by default (`server.watchSettings`), so tokens ca
 
 ### Endpoints
 
-| Endpoint        | Parameters                                   | Description                                              |
-| --------------- | -------------------------------------------- | -------------------------------------------------------- |
-| `GET /now`      | `key`, `lat`, `lon`, `provider` (optional)   | Current weather.                                         |
-| `GET /forecast` | `key`, `lat`, `lon`, `days`, `provider` (opt.) | Daily forecasts (with hourly data), starting today.      |
-| `GET /health`   |                                              | Health check, no authentication needed.                  |
+| Endpoint        | Parameters                                     | Description                                         |
+| --------------- | ---------------------------------------------- | --------------------------------------------------- |
+| `GET /now`      | `key`, `lat`, `lon`, `provider` (optional)     | Current weather.                                    |
+| `GET /forecast` | `key`, `lat`, `lon`, `days`, `provider` (opt.) | Daily forecasts (with hourly data), starting today. |
+| `GET /health`   |                                                | Health check, no authentication needed.             |
 
 ```bash
 curl "https://weather.ramadas.net/now?key=TOKEN&lat=52.3676&lon=4.9041"
 curl "https://weather.ramadas.net/forecast?key=TOKEN&lat=52.3676&lon=4.9041&days=5&provider=openmeteo"
+```
+
+The token can also be passed via the `Authorization` header, with or without the `Bearer` prefix, instead of the `key` parameter. If both are set, the header wins. Prefer the header, as URLs (and their query strings) often end up in proxy and access logs.
+
+```bash
+curl -H "Authorization: Bearer TOKEN" "https://weather.ramadas.net/now?lat=52.3676&lon=4.9041"
 ```
 
 Errors are returned as `{"error": "message"}` with the matching HTTP status code (400, 401, 403, 404, 405, 429, 502, 503).
@@ -235,21 +241,21 @@ All values use metric units. Optional values are always present, set to `null` i
 }
 ```
 
-| Field                                               | Unit / values                                                                                                                                   |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `date`, `fetchedAt`, `sunrise`, `sunset`            | ISO 8601 (UTC). Daily `date` is the local date (YYYY-MM-DD).                                                                                     |
-| `utcOffset`                                         | Seconds. Estimated from the longitude if the provider has no timezone data.                                                                     |
-| `condition`                                         | `clear`, `mostly-clear`, `partly-cloudy`, `cloudy`, `fog`, `drizzle`, `rain`, `heavy-rain`, `sleet`, `snow`, `heavy-snow`, `thunderstorm`, `windy` |
-| `temperature`, `feelsLike`, `dewPoint`              | °C                                                                                                                                              |
-| `humidity`, `cloudCover`, `precipitationProbability` | %                                                                                                                                              |
-| `pressure`                                          | hPa (sea level)                                                                                                                                 |
-| `windSpeed`, `windGust`                             | m/s (daily values are the maximum)                                                                                                              |
-| `windDirection`                                     | Degrees, where the wind comes from                                                                                                              |
-| `visibility`                                        | km                                                                                                                                              |
-| `precipitation`                                     | mm (per hour for current / hourly data, total for daily data)                                                                                   |
-| `precipitationType`                                 | `none`, `rain`, `snow`, `sleet`                                                                                                                 |
-| `aqi`                                               | US EPA category, from 1 (good) to 6 (hazardous). Daily value is the worst of the day.                                                          |
-| `moonPhase`                                         | `new`, `waxing-crescent`, `first-quarter`, `waxing-gibbous`, `full`, `waning-gibbous`, `last-quarter`, `waning-crescent`                         |
+| Field                                                | Unit / values                                                                                                                                      |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `date`, `fetchedAt`, `sunrise`, `sunset`             | ISO 8601 (UTC). Daily `date` is the local date (YYYY-MM-DD).                                                                                       |
+| `utcOffset`                                          | Seconds. Estimated from the longitude if the provider has no timezone data.                                                                        |
+| `condition`                                          | `clear`, `mostly-clear`, `partly-cloudy`, `cloudy`, `fog`, `drizzle`, `rain`, `heavy-rain`, `sleet`, `snow`, `heavy-snow`, `thunderstorm`, `windy` |
+| `temperature`, `feelsLike`, `dewPoint`               | °C                                                                                                                                                 |
+| `humidity`, `cloudCover`, `precipitationProbability` | %                                                                                                                                                  |
+| `pressure`                                           | hPa (sea level)                                                                                                                                    |
+| `windSpeed`, `windGust`                              | m/s (daily values are the maximum)                                                                                                                 |
+| `windDirection`                                      | Degrees, where the wind comes from                                                                                                                 |
+| `visibility`                                         | km                                                                                                                                                 |
+| `precipitation`                                      | mm (per hour for current / hourly data, total for daily data)                                                                                      |
+| `precipitationType`                                  | `none`, `rain`, `snow`, `sleet`                                                                                                                    |
+| `aqi`                                                | US EPA category, from 1 (good) to 6 (hazardous). Daily value is the worst of the day.                                                              |
+| `moonPhase`                                          | `new`, `waxing-crescent`, `first-quarter`, `waxing-gibbous`, `full`, `waning-gibbous`, `last-quarter`, `waning-crescent`                           |
 
 Hourly data availability depends on the provider (OpenWeatherMap has hourly data for the next 48 hours only, for example), so `hours` might be empty for some days.
 

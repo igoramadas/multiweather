@@ -337,6 +337,13 @@ describe("MultiWeather", function () {
             expect((await get("/now?lat=1&lon=1&key=wrong")).status).to.equal(401)
         })
 
+        it("Accepts the key via the Authorization header", async function () {
+            // Invalid coordinates (400) means the client was authenticated.
+            expect((await get("/now?lat=100&lon=1", {Authorization: "Bearer test-token-123"})).status).to.equal(400)
+            expect((await get("/now?lat=100&lon=1", {Authorization: "test-token-123"})).status).to.equal(400)
+            expect((await get("/now?lat=100&lon=1", {Authorization: "Bearer wrong"})).status).to.equal(401)
+        })
+
         it("Only allows the configured hosts", async function () {
             settings().server.allowedHosts = ["weather.ramadas.net"]
             const res = await get("/now?lat=1&lon=1&key=test-token-123")
