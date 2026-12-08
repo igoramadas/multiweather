@@ -43,6 +43,15 @@ const conditionSummaries: {[key in WeatherCondition]: string} = {
  */
 const moonPhases: MoonPhase[] = ["new", "waxing-crescent", "first-quarter", "waxing-gibbous", "full", "waning-gibbous", "last-quarter", "waning-crescent"]
 
+/**
+ * Rate limit periods (settings key and duration in milliseconds).
+ */
+export const ratePeriods: [string, number][] = [
+    ["perMinute", 60 * 1000],
+    ["perHour", 60 * 60 * 1000],
+    ["perDay", 24 * 60 * 60 * 1000]
+]
+
 // HTTP
 // --------------------------------------------------------------------------
 

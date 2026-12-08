@@ -1,7 +1,7 @@
 // MultiWeather: Main
 
 import {DailyForecast, ProviderAirQualityResult, ProviderForecastResult, ProviderSettings, ProviderStats, RequestOptions, WeatherData, WeatherForecast, WeatherNow, WeatherProvider} from "./types"
-import {MultiWeatherError, estimateUtcOffset, getMoonPhase, getSuntimes, localNoon, parseCoordinates, toDailyForecast, toLocalDate, toWeatherData} from "./utils"
+import {MultiWeatherError, estimateUtcOffset, getMoonPhase, getSuntimes, localNoon, parseCoordinates, ratePeriods, toDailyForecast, toLocalDate, toWeatherData} from "./utils"
 import {getPreferredProviders, isInArea} from "./rules"
 import openmeteo from "./providers/openmeteo"
 import openweathermap from "./providers/openweathermap"
@@ -13,15 +13,6 @@ import cache from "bitecache"
 import logger from "anyhow"
 import setmeup from "setmeup"
 import path from "node:path"
-
-/**
- * Rate limit periods (settings key and duration in milliseconds).
- */
-const ratePeriods: [string, number][] = [
-    ["perMinute", 60 * 1000],
-    ["perHour", 60 * 60 * 1000],
-    ["perDay", 24 * 60 * 60 * 1000]
-]
 
 /**
  * Name of the cache collection.

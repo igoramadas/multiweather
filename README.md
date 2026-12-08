@@ -119,27 +119,47 @@ Errors are returned as `{"error": "message"}` with the matching HTTP status code
 - `server.allowedHosts`: only accept requests to these hostnames (Host header), so the server can't be used via other CNAMEs. Wildcards like `*.example.com` are supported.
 - `server.referers.allow` / `server.referers.deny`: allow or deny requests based on the Referer hostname. Requests without a Referer are allowed if `server.referers.allowEmpty` is true (default), as mobile apps don't send one.
 - `server.userAgents.allow` / `server.userAgents.deny`: allow or deny requests based on the User-Agent header. Patterns must match the whole User-Agent (case insensitive), and `*` matches anything, for example `"MyAndroidApp 1.0.0/Gecko*"` or `"MyAndroidApp *"`. Requests without a User-Agent are allowed if `server.userAgents.allowEmpty` is true (default). Keep in mind that the User-Agent is easy to spoof, so this is a filter, not a replacement for the tokens.
-- `server.trustProxy`: enable when running behind a reverse proxy (Cloudflare, Caddy, Nginx), so the client IP is taken from `CF-Connecting-IP` / `X-Forwarded-For`, and the host from `X-Forwarded-Host`. Keep disabled if the server is exposed directly, as these headers can be spoofed.
+- `server.trustProxy`: enable when running behind a reverse proxy (Cloudflare, Caddy, Nginx), so the client IP is taken from `CF-Connecting-IP` (if set) or `X-Forwarded-For`, and the host from `X-Forwarded-Host`. Keep disabled if the server is exposed directly, as these headers can be spoofed. Use `server.proxyHops` (default 1) to set how many trusted proxies are in front of the server: the client IP is the `X-Forwarded-For` entry that many positions from the right, as entries further left can be forged by clients (for example use 2 for Cloudflare + Caddy). Invalid values fall back to the socket address.
+- `server.blockBrowsers`: reject requests that send the `Sec-Fetch-Site`, `Sec-Fetch-Dest` or `Origin` headers, which browsers always send. `Sec-Fetch-Mode` is not checked, as Node's built-in fetch (undici) sends it on every request, so it can't tell browsers and server clients apart (Bun's fetch sends no `Sec-Fetch-*` headers at all). WebView-based apps (Capacitor, Cordova) send these headers too, so they would be blocked as well.
+- `server.allowQueryKey`: set to false to accept the token only via the `Authorization` header, and not via the `key` query parameter. Recommended, as query strings often end up in proxy and access logs. Combining `blockBrowsers` with `allowQueryKey: false` is the recommended setup for mobile apps.
+- `server.signing`: signed requests authenticate with a HMAC-SHA256 signature instead of sending the token, see below. Set `server.signing.required` to true to only accept signed requests.
+- `server.rateLimit`: per-IP rate limits (`perMinute`, `perHour`), fixed windows, 0 for unlimited. Use with `trustProxy` when running behind a proxy, otherwise all clients share the proxy's IP. IPv6 addresses are counted per /64, and `maxIps` (default 100000) caps the number of tracked IPs, evicting the least recently used. Mobile carriers can share IPs between users (CGNAT), so keep the limits loose enough for shared IPs.
+
+#### Signed requests
+
+Signed requests use the client token as the HMAC key, so the token itself is never sent over the wire. The signature is the lowercase hex HMAC-SHA256 of the string `${timestamp}\n${METHOD}\n${pathAndQuery}`, where the method is uppercase and the path includes the query string exactly as sent:
+
+```bash
+TS=$(date +%s); P="/now?lat=52.3676&lon=4.9041"; SIG=$(printf "%s\nGET\n%s" "$TS" "$P" | openssl dgst -sha256 -hmac "TOKEN" -hex | sed 's/^.* //'); curl -H "X-Client-Id: android" -H "X-Timestamp: $TS" -H "X-Signature: $SIG" "https://weather.example.com$P"
+```
+
+The timestamp must be within `server.signing.maxAgeSeconds` (default 60) of the server time, which is the only replay protection. Keep in mind that the signing key ships inside the app, so this stops replaying traced requests, but not someone who extracts the token from the app.
 
 ### Docker
+
+```bash
+docker run -p 8080:8080 -e SMU_multiweather_auth_android=TOKEN -e SMU_multiweather_providers_weatherapi_secret=KEY ghcr.io/igoramadas/multiweather:latest
+```
+
+Or build and run locally:
 
 ```bash
 docker build -t multiweather .
 docker run -p 8080:8080 -e SMU_multiweather_auth_android=TOKEN -e SMU_multiweather_providers_weatherapi_secret=KEY multiweather
 ```
 
-Or mount your secrets file with `-v ./settings.secret.json:/app/settings.secret.json:ro`. If the file is encrypted, also set the `SMU_CRYPTO_KEY` environment variable. The container healthcheck expects the default port 8080.
+Published tags are `latest`, the full version `X.Y.Z` (for example `1.0.0`), the minor version `X.Y` (newest patch of that minor), and the commit SHA. You can also mount your secrets file with `-v ./settings.secret.json:/app/settings.secret.json:ro`. If the file is encrypted, also set the `SMU_CRYPTO_KEY` environment variable. The container healthcheck expects the default port 8080.
 
 ### Deploying with Dokploy
 
-Pushes to `master` run the `Docker image` workflow, which tests and builds a multi-arch image (amd64 and arm64), publishes it to `ghcr.io/OWNER/multiweather` (tags `latest` and the commit SHA), and triggers a redeploy on Dokploy. It needs these repository secrets:
+Pushes to `master` run the `Docker image` workflow, which tests and builds a multi-arch image (amd64 and arm64), publishes it to `ghcr.io/igoramadas/multiweather` (tags `latest`, `X.Y.Z`, `X.Y` and the commit SHA), and triggers a redeploy on Dokploy. It needs these repository secrets:
 
 - `DOKPLOY_URL`: URL of the Dokploy instance.
 - `DOKPLOY_API_KEY`: Dokploy API key.
 - `DOKPLOY_APP_ID`: ID of the Dokploy application.
 - `MULTIWEATHER_URL`: optional, public URL of the service, used for a health check after the deployment.
 
-On Dokploy, create a Docker application using the `ghcr.io/OWNER/multiweather:latest` image (with registry credentials if the package is private), and point the domain to the container port 8080. Set the settings via environment variables, for example:
+On Dokploy, create a Docker application using the `ghcr.io/igoramadas/multiweather:latest` image, and point the domain to the container port 8080. Set the settings via environment variables, for example:
 
 ```bash
 SMU_multiweather_auth_android=a-long-random-token

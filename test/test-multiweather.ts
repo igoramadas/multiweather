@@ -7,11 +7,13 @@ import setmeup from "setmeup"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import crypto from "node:crypto"
+import http from "node:http"
 
 logger.setup("none")
 
 import multiweather from "../src/index"
-import server, {matchWildcard, toList} from "../src/server"
+import server, {getRateLimitKey, matchWildcard, toList} from "../src/server"
 import {getPreferredProviders} from "../src/rules"
 
 const fixture = (name: string) => JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", name), "utf8"))
@@ -439,6 +441,125 @@ describe("MultiWeather", function () {
 
         it("Rejects invalid provider names", async function () {
             expect((await get("/now?lat=1&lon=1&key=test-token-123&provider=__proto__")).status).to.equal(400)
+        })
+
+        it("Blocks browsers when enabled", async function () {
+            settings().server.blockBrowsers = true
+
+            // Undici refuses to send Sec-Fetch-* headers, so use node:http for that request.
+            const raw = await new Promise<http.IncomingMessage>((resolve, reject) => {
+                const req = http.get(`${baseUrl}/now?lat=100&lon=1&key=test-token-123`, {headers: {"Sec-Fetch-Site": "cross-site"}}, resolve)
+                req.on("error", reject)
+            })
+            raw.resume()
+            const secFetch = raw.statusCode
+            const origin = await get("/now?lat=100&lon=1&key=test-token-123", {Origin: "https://x.com"})
+            const plain = await get("/now?lat=100&lon=1&key=test-token-123")
+            settings().server.blockBrowsers = false
+
+            expect(secFetch).to.equal(403)
+            expect(origin.status).to.equal(403)
+            expect(plain.status).to.equal(400)
+        })
+
+        it("Ignores the query key when allowQueryKey is false", async function () {
+            settings().server.allowQueryKey = false
+            const query = await get("/now?lat=100&lon=1&key=test-token-123")
+            const header = await get("/now?lat=100&lon=1", {Authorization: "test-token-123"})
+            settings().server.allowQueryKey = true
+
+            expect(query.status).to.equal(401)
+            expect(header.status).to.equal(400)
+        })
+
+        // Sign the path with the passed token and timestamp (defaults to now).
+        const sign = (url: string, token: string, timestamp?: number) => {
+            timestamp = timestamp ?? Math.floor(Date.now() / 1000)
+            const signature = crypto.createHmac("sha256", token).update(`${timestamp}\nGET\n${url}`).digest("hex")
+            return {"X-Client-Id": "tester", "X-Timestamp": `${timestamp}`, "X-Signature": signature}
+        }
+
+        it("Authenticates signed requests", async function () {
+            const url = "/now?lat=100&lon=1"
+            const valid = await get(url, sign(url, "test-token-123"))
+            const wrong = await get(url, sign(url, "wrong-token"))
+            const expired = await get(url, sign(url, "test-token-123", Math.floor(Date.now() / 1000) - 120))
+            const unknown = await get(url, {...sign(url, "test-token-123"), "X-Client-Id": "__proto__"})
+
+            expect(valid.status).to.equal(400)
+            expect(wrong.status).to.equal(401)
+            expect(expired.status).to.equal(401)
+            expect(unknown.status).to.equal(401)
+        })
+
+        it("Requires signatures when enabled", async function () {
+            settings().server.signing = {required: true, maxAgeSeconds: 60}
+            const url = "/now?lat=100&lon=1"
+            const plain = await get(url, {Authorization: "test-token-123"})
+            const signed = await get(url, sign(url, "test-token-123"))
+            settings().server.signing = {required: false, maxAgeSeconds: 60}
+
+            expect(plain.status).to.equal(401)
+            expect(signed.status).to.equal(400)
+        })
+
+        it("Rate limits per client IP", async function () {
+            settings().server.rateLimit = {perMinute: 0, perHour: 2}
+            const statuses = []
+            for (let i = 0; i < 3; i++) {
+                statuses.push((await get("/now?lat=100&lon=1&key=test-token-123")).status)
+            }
+            settings().server.rateLimit = {perMinute: 0, perHour: 0}
+
+            expect(statuses).to.deep.equal([400, 400, 429])
+        })
+
+        it("Takes the client IP from trusted proxy headers only", function () {
+            const req = (headers: any) => ({headers, socket: {remoteAddress: "10.0.0.1"}}) as any
+            const original = {...settings().server}
+            const forged = {"x-forwarded-for": "6.6.6.6, 1.2.3.4"}
+
+            settings().server.trustProxy = false
+            expect(server.getClientIp(req({...forged, "cf-connecting-ip": "7.7.7.7"}))).to.equal("10.0.0.1")
+
+            settings().server.trustProxy = true
+            settings().server.proxyHops = 1
+            expect(server.getClientIp(req(forged))).to.equal("1.2.3.4")
+            expect(server.getClientIp(req({"x-forwarded-for": "not-an-ip"}))).to.equal("10.0.0.1")
+            expect(server.getClientIp(req({}))).to.equal("10.0.0.1")
+
+            settings().server.proxyHops = 2
+            expect(server.getClientIp(req(forged))).to.equal("6.6.6.6")
+            settings().server.proxyHops = 3
+            expect(server.getClientIp(req(forged))).to.equal("10.0.0.1")
+
+            settings().server.proxyHops = 1
+            expect(server.getClientIp(req({...forged, "cf-connecting-ip": "7.7.7.7"}))).to.equal("7.7.7.7")
+            expect(server.getClientIp(req({...forged, "cf-connecting-ip": "garbage"}))).to.equal("1.2.3.4")
+
+            Object.assign(settings().server, original)
+        })
+
+        it("Groups IPv6 addresses by /64 for rate limiting", function () {
+            expect(getRateLimitKey("1.2.3.4")).to.equal("1.2.3.4")
+            expect(getRateLimitKey("2001:db8:1:2:aaaa:bbbb:cccc:dddd")).to.equal(getRateLimitKey("2001:db8:1:2::1"))
+            expect(getRateLimitKey("2001:db8:1:2::1")).to.not.equal(getRateLimitKey("2001:db8:1:3::1"))
+            expect(getRateLimitKey("::1")).to.equal("0:0:0:0::/64")
+        })
+
+        it("Caps the number of IPs tracked for rate limiting", function () {
+            settings().server.rateLimit = {perMinute: 100, perHour: 0, maxIps: 5}
+            const checkRateLimit = (server as any).checkRateLimit
+            const usage: Map<string, any> = (server as any).requestUsage
+            usage.clear()
+            for (let i = 0; i < 20; i++) checkRateLimit(`10.1.1.${i}`)
+            const size = usage.size
+            const hasOldest = usage.has("10.1.1.0")
+            usage.clear()
+            settings().server.rateLimit = {perMinute: 0, perHour: 0}
+
+            expect(size).to.equal(5)
+            expect(hasOldest).to.equal(false)
         })
     })
 })
