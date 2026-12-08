@@ -11,7 +11,7 @@ import path from "node:path"
 logger.setup("none")
 
 import multiweather from "../src/index"
-import server, {matchWildcard} from "../src/server"
+import server, {matchWildcard, toList} from "../src/server"
 import {getPreferredProviders} from "../src/rules"
 
 const fixture = (name: string) => JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", name), "utf8"))
@@ -345,7 +345,7 @@ describe("MultiWeather", function () {
         })
 
         it("Only allows the configured hosts", async function () {
-            settings().server.allowedHosts = ["weather.ramadas.net"]
+            settings().server.allowedHosts = ["weather.example.com"]
             const res = await get("/now?lat=1&lon=1&key=test-token-123")
             settings().server.allowedHosts = ["localhost"]
             expect(res.status).to.equal(403)
@@ -370,6 +370,17 @@ describe("MultiWeather", function () {
             expect(allowed.status).to.equal(400)
             expect(denied.status).to.equal(403)
             expect(other.status).to.equal(403)
+        })
+
+        it("Accepts lists set via environment variables", async function () {
+            expect(toList("a.example.com, b.example.com")).to.deep.equal(["a.example.com", "b.example.com"])
+            expect(toList("Mozilla/5.0 (KHTML, like Gecko)", false)).to.deep.equal(["Mozilla/5.0 (KHTML, like Gecko)"])
+            expect(toList('["App (KHTML, like Gecko) *"]', false)).to.deep.equal(["App (KHTML, like Gecko) *"])
+
+            settings().server.allowedHosts = "weather.example.com,localhost"
+            const res = await get("/now?lat=100&lon=1&key=test-token-123")
+            settings().server.allowedHosts = ["localhost"]
+            expect(res.status).to.equal(400)
         })
 
         it("Blocks denied referers", async function () {

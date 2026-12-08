@@ -12,7 +12,28 @@ import path from "node:path"
 import {AddressInfo} from "node:net"
 
 /**
- * Check if the hostname matches any of the patterns. Wildcards are supported ("*.ramadas.net" or "*").
+ * Get a list from settings, which can be an array, a JSON array string, or (if split is true) a comma separated
+ * string, as lists set via environment variables are loaded as strings.
+ * @param value The setting value.
+ * @param split Split strings by comma? Default is true.
+ */
+export const toList = (value: any, split: boolean = true): string[] => {
+    if (Array.isArray(value)) return value.map((v) => `${v}`.trim()).filter((v) => v)
+    if (typeof value != "string" || !value.trim()) return []
+
+    if (value.trim().startsWith("[")) {
+        try {
+            return toList(JSON.parse(value), split)
+        } catch {
+            throw new MultiWeatherError("Invalid list on settings", 500)
+        }
+    }
+
+    return (split ? value.split(",") : [value]).map((v) => v.trim()).filter((v) => v)
+}
+
+/**
+ * Check if the hostname matches any of the patterns. Wildcards are supported ("*.example.com" or "*").
  * @param hostname The hostname.
  * @param patterns List of hostnames or wildcard patterns.
  */
@@ -254,7 +275,7 @@ export class Server {
      * Make sure the request was made to an allowed hostname.
      */
     private checkHost = (req: http.IncomingMessage): void => {
-        const allowedHosts: string[] = this.settings.allowedHosts || []
+        const allowedHosts = toList(this.settings.allowedHosts)
         if (!allowedHosts.length) return
 
         const forwardedHost = this.settings.trustProxy ? req.headers["x-forwarded-host"] : null
@@ -271,8 +292,8 @@ export class Server {
      */
     private checkReferer = (req: http.IncomingMessage): void => {
         const referers = this.settings.referers || {}
-        const allow: string[] = referers.allow || []
-        const deny: string[] = referers.deny || []
+        const allow = toList(referers.allow)
+        const deny = toList(referers.deny)
         const referer = req.headers.referer
 
         if (!referer) {
@@ -298,8 +319,8 @@ export class Server {
      */
     private checkUserAgent = (req: http.IncomingMessage): void => {
         const userAgents = this.settings.userAgents || {}
-        const allow: string[] = userAgents.allow || []
-        const deny: string[] = userAgents.deny || []
+        const allow = toList(userAgents.allow, false)
+        const deny = toList(userAgents.deny, false)
         const userAgent = req.headers["user-agent"]?.trim()
 
         if (!userAgent) {
