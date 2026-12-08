@@ -360,6 +360,27 @@ describe("MultiWeather", function () {
             expect(matchWildcard("App (Linux) 2.0", ["App (*) *"])).to.be.true
         })
 
+        it("Matches user agents with multiple wildcards", function () {
+            expect(matchWildcard("Mozilla/5.0 (X11; Linux) Gecko/2010 Firefox/99", ["Mozilla*Linux*Gecko*Firefox*"])).to.be.true
+            expect(matchWildcard("abc", ["a*b*c"])).to.be.true
+            expect(matchWildcard("ab", ["a*b*b"])).to.be.false
+            expect(matchWildcard("abc", ["a**c"])).to.be.true
+            expect(matchWildcard("abc", ["*"])).to.be.true
+            expect(matchWildcard("", ["*"])).to.be.true
+            expect(matchWildcard("aXb", ["a*b*c"])).to.be.false
+            expect(matchWildcard("Gecko Linux", ["*Linux*Gecko*"])).to.be.false
+            expect(matchWildcard("a1b", ["a*1*b"])).to.be.true
+            expect(matchWildcard("a1", ["a*1*1"])).to.be.false
+        })
+
+        it("Does not backtrack catastrophically on multiple wildcards", function () {
+            const pattern = "*a*a*a*a*a*a*a*a*a*a*a*a*b"
+            const start = Date.now()
+            expect(matchWildcard("a".repeat(5000) + "c", [pattern])).to.be.false
+            expect(matchWildcard("a".repeat(5000), [pattern])).to.be.false
+            expect(Date.now() - start).to.be.below(500)
+        })
+
         it("Restricts user agents", async function () {
             settings().server.userAgents = {allow: ["MyAndroidApp *"], deny: ["MyAndroidApp 0.*"], allowEmpty: true}
             const allowed = await get("/now?lat=100&lon=1&key=test-token-123", {"User-Agent": "MyAndroidApp 1.0.0"})

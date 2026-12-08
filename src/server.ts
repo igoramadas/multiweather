@@ -55,13 +55,28 @@ export const matchHostname = (hostname: string, patterns: string[]): boolean => 
  * @param patterns List of patterns, for example "MyAndroidApp 1.0.0/Gecko*".
  */
 export const matchWildcard = (value: string, patterns: string[]): boolean => {
+    const lowerValue = (value || "").toLowerCase()
+
     return (patterns || []).some((pattern) => {
-        const regex = pattern
-            .trim()
-            .split("*")
-            .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-            .join(".*")
-        return new RegExp(`^${regex}$`, "is").test(value || "")
+        const parts = pattern.trim().toLowerCase().split("*")
+        if (parts.length == 1) return lowerValue == parts[0]
+
+        // Linear matching without regular expressions, to avoid catastrophic backtracking.
+        const prefix = parts[0]
+        const suffix = parts[parts.length - 1]
+        if (lowerValue.length < prefix.length + suffix.length) return false
+        if (!lowerValue.startsWith(prefix) || !lowerValue.endsWith(suffix)) return false
+
+        const end = lowerValue.length - suffix.length
+        let pos = prefix.length
+        for (let i = 1; i < parts.length - 1; i++) {
+            if (!parts[i]) continue
+            const idx = lowerValue.indexOf(parts[i], pos)
+            if (idx < 0 || idx + parts[i].length > end) return false
+            pos = idx + parts[i].length
+        }
+
+        return true
     })
 }
 
