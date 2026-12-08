@@ -13,7 +13,7 @@ import http from "node:http"
 logger.setup("none")
 
 import multiweather from "../src/index"
-import server, {matchWildcard, toList} from "../src/server"
+import server, {getRateLimitKey, matchWildcard, toList} from "../src/server"
 import {getPreferredProviders} from "../src/rules"
 
 const fixture = (name: string) => JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", name), "utf8"))
@@ -512,6 +512,56 @@ describe("MultiWeather", function () {
             settings().server.rateLimit = {perMinute: 0, perHour: 0}
 
             expect(statuses).to.deep.equal([400, 400, 429])
+        })
+
+        it("Takes the client IP from trusted proxy headers only", function () {
+            const req = (headers: any) => ({headers, socket: {remoteAddress: "10.0.0.1"}}) as any
+            const original = {...settings().server}
+            const forged = {"x-forwarded-for": "6.6.6.6, 1.2.3.4", "cf-connecting-ip": "7.7.7.7"}
+
+            settings().server.trustProxy = false
+            expect(server.getClientIp(req(forged))).to.equal("10.0.0.1")
+
+            settings().server.trustProxy = true
+            settings().server.proxyHops = 1
+            settings().server.trustCloudflare = false
+            expect(server.getClientIp(req(forged))).to.equal("1.2.3.4")
+            expect(server.getClientIp(req({"x-forwarded-for": "not-an-ip"}))).to.equal("10.0.0.1")
+            expect(server.getClientIp(req({}))).to.equal("10.0.0.1")
+
+            settings().server.proxyHops = 2
+            expect(server.getClientIp(req(forged))).to.equal("6.6.6.6")
+            settings().server.proxyHops = 3
+            expect(server.getClientIp(req(forged))).to.equal("10.0.0.1")
+
+            settings().server.proxyHops = 1
+            settings().server.trustCloudflare = true
+            expect(server.getClientIp(req(forged))).to.equal("7.7.7.7")
+            expect(server.getClientIp(req({...forged, "cf-connecting-ip": "garbage"}))).to.equal("1.2.3.4")
+
+            Object.assign(settings().server, original)
+        })
+
+        it("Groups IPv6 addresses by /64 for rate limiting", function () {
+            expect(getRateLimitKey("1.2.3.4")).to.equal("1.2.3.4")
+            expect(getRateLimitKey("2001:db8:1:2:aaaa:bbbb:cccc:dddd")).to.equal(getRateLimitKey("2001:db8:1:2::1"))
+            expect(getRateLimitKey("2001:db8:1:2::1")).to.not.equal(getRateLimitKey("2001:db8:1:3::1"))
+            expect(getRateLimitKey("::1")).to.equal("0:0:0:0::/64")
+        })
+
+        it("Caps the number of IPs tracked for rate limiting", function () {
+            settings().server.rateLimit = {perMinute: 100, perHour: 0, maxIps: 5}
+            const checkRateLimit = (server as any).checkRateLimit
+            const usage: Map<string, any> = (server as any).requestUsage
+            usage.clear()
+            for (let i = 0; i < 20; i++) checkRateLimit(`10.1.1.${i}`)
+            const size = usage.size
+            const hasOldest = usage.has("10.1.1.0")
+            usage.clear()
+            settings().server.rateLimit = {perMinute: 0, perHour: 0}
+
+            expect(size).to.equal(5)
+            expect(hasOldest).to.equal(false)
         })
     })
 })

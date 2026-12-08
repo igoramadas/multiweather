@@ -127,9 +127,15 @@
             "port": 8080,
             // Set to an IP to bind to a specific interface, or null to listen on all.
             "host": null,
-            // Trust the CF-Connecting-IP, X-Forwarded-For and X-Forwarded-Host headers? Only enable this
-            // if the server runs behind a trusted reverse proxy (Cloudflare, Caddy, Nginx, etc).
+            // Trust the X-Forwarded-For and X-Forwarded-Host headers? Only enable this if the server runs
+            // behind a trusted reverse proxy (Caddy, Nginx, Traefik, etc) and is not reachable directly.
             "trustProxy": false,
+            // Number of trusted proxies in front of the server. The client IP is the X-Forwarded-For entry
+            // that many positions from the right (entries to the left can be forged by clients).
+            "proxyHops": 1,
+            // Also trust the CF-Connecting-IP header? Only enable this if the server is reachable exclusively
+            // via Cloudflare (or a proxy that overwrites this header), as other proxies forward it untouched.
+            "trustCloudflare": false,
             // Only accept requests to these hostnames (for example "weather.example.com"). Empty to allow all.
             // Lists can also be set via environment variables as comma separated values, for example
             // SMU_multiweather_server_allowedHosts=weather.example.com,weather2.example.com
@@ -162,7 +168,9 @@
             // is true, only signed requests are accepted. "maxAgeSeconds" is the accepted timestamp window.
             "signing": {"required": false, "maxAgeSeconds": 60},
             // Per-IP rate limits, fixed windows counted per minute and hour. Set to 0 for unlimited.
-            "rateLimit": {"perMinute": 0, "perHour": 0},
+            // IPv6 addresses are counted per /64. "maxIps" caps the number of tracked IPs (least recently used
+            // are evicted first), so a flood of unique IPs can't exhaust memory.
+            "rateLimit": {"perMinute": 0, "perHour": 0, "maxIps": 100000},
             // Watch the settings files and reload them automatically when they change (auth tokens, etc).
             "watchSettings": true
         }

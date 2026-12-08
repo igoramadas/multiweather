@@ -9,7 +9,7 @@ import {loadFile} from "setmeup/lib/utils"
 import crypto from "node:crypto"
 import http from "node:http"
 import path from "node:path"
-import {AddressInfo} from "node:net"
+import {AddressInfo, isIP} from "node:net"
 
 /**
  * Get a list from settings, which can be an array, a JSON array string, or (if split is true) a comma separated
@@ -88,6 +88,33 @@ const safeEqual = (a: string, b: string): boolean => {
     const hashB = crypto.createHash("sha256").update(b).digest()
     return crypto.timingSafeEqual(hashA, hashB)
 }
+
+/**
+ * Get the key used to count rate limit usage for the IP. IPv6 addresses are grouped by /64,
+ * as a single client usually controls the whole prefix and could otherwise rotate addresses freely.
+ * @param ip The client IP.
+ */
+export const getRateLimitKey = (ip: string): string => {
+    if (isIP(ip) != 6) return ip
+
+    let addr = ip.split("%")[0].toLowerCase()
+    const lastColon = addr.lastIndexOf(":")
+    if (addr.includes(".")) {
+        const octets = addr.substring(lastColon + 1).split(".").map((v) => parseInt(v))
+        const hex = (a: number, b: number) => ((a << 8) | b).toString(16)
+        addr = `${addr.substring(0, lastColon + 1)}${hex(octets[0], octets[1])}:${hex(octets[2], octets[3])}`
+    }
+
+    const [head, tail] = addr.split("::")
+    const headGroups = head ? head.split(":") : []
+    const tailGroups = tail ? tail.split(":") : []
+    const groups = tail === undefined ? headGroups : [...headGroups, ...new Array(Math.max(0, 8 - headGroups.length - tailGroups.length)).fill("0"), ...tailGroups]
+
+    return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`
+}
+
+/** Default maximum number of IPs tracked for rate limiting. */
+const defaultMaxRateLimitIps = 100000
 
 /**
  * Standalone HTTP server, exposing the /now and /forecast endpoints.
@@ -286,14 +313,27 @@ export class Server {
     }
 
     /**
-     * Get the client IP, from the proxy headers if trustProxy is enabled.
+     * Get the client IP. If trustProxy is enabled, it comes from the CF-Connecting-IP header (only if
+     * trustCloudflare is also enabled) or from the X-Forwarded-For header, counting "proxyHops" entries
+     * from the right, as that is the value appended by the nearest trusted proxy. Entries further to the
+     * left can be set by the client, so they are never used. Invalid values fall back to the socket address.
      */
     getClientIp = (req: http.IncomingMessage): string => {
         if (this.settings.trustProxy) {
-            const cfIp = req.headers["cf-connecting-ip"]
-            const forwarded = req.headers["x-forwarded-for"]
-            const ip = (Array.isArray(cfIp) ? cfIp[0] : cfIp) || (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(",")[0]
-            if (ip?.trim()) return normalizeIp(ip.trim())
+            const header = (name: string): string => {
+                const value = req.headers[name]
+                return (Array.isArray(value) ? value.join(",") : value) || ""
+            }
+
+            if (this.settings.trustCloudflare) {
+                const cfIp = header("cf-connecting-ip").trim()
+                if (isIP(cfIp)) return normalizeIp(cfIp)
+            }
+
+            const entries = header("x-forwarded-for").split(",").map((v) => v.trim())
+            const hops = Math.max(1, Math.floor(Number(this.settings.proxyHops)) || 1)
+            const ip = entries.length >= hops ? entries[entries.length - hops] : null
+            if (ip && isIP(ip)) return normalizeIp(ip)
         }
         return normalizeIp(req.socket.remoteAddress)
     }
@@ -375,19 +415,21 @@ export class Server {
     /**
      * Check and update the per-IP rate limit usage. Throws a 429 without counting the request
      * if any configured limit was hit, otherwise increments the counters of the configured periods.
+     * The number of tracked IPs is capped by "rateLimit.maxIps", evicting the least recently used.
      * @param ip The client IP.
      */
     private checkRateLimit = (ip: string): void => {
         const limits = this.settings.rateLimit || {}
         const now = Date.now()
-        const usage = this.requestUsage.get(ip) || {}
+        const key = getRateLimitKey(ip)
+        const usage = this.requestUsage.get(key) || {}
         const periods: [string, number][] = []
 
-        for (const [key, ms] of ratePeriods) {
-            const limit = Number(limits[key])
+        for (const [period, ms] of ratePeriods) {
+            const limit = Number(limits[period])
             if (!limit) continue
-            periods.push([key, ms])
-            const current = usage[key]
+            periods.push([period, ms])
+            const current = usage[period]
             const count = current?.window == Math.floor(now / ms) ? current.count : 0
             if (count >= limit) {
                 throw new MultiWeatherError("Too many requests", 429)
@@ -395,13 +437,20 @@ export class Server {
         }
         if (!periods.length) return
 
-        for (const [key, ms] of periods) {
+        for (const [period, ms] of periods) {
             const window = Math.floor(now / ms)
-            const current = usage[key]
+            const current = usage[period]
             if (current?.window == window) current.count++
-            else usage[key] = {window, count: 1}
+            else usage[period] = {window, count: 1}
         }
-        this.requestUsage.set(ip, usage)
+
+        // Re-inserting keeps the map ordered by last use, so the oldest entry is always the first.
+        this.requestUsage.delete(key)
+        const maxIps = Math.floor(Number(limits.maxIps)) || defaultMaxRateLimitIps
+        while (this.requestUsage.size >= maxIps) {
+            this.requestUsage.delete(this.requestUsage.keys().next().value)
+        }
+        this.requestUsage.set(key, usage)
     }
 
     /**
