@@ -58,11 +58,12 @@ body.cond-snow .sky::after, body.cond-heavy-snow .sky::after { background: rgba(
     box-shadow: 0 0 2.2rem 0.7rem rgba(190, 205, 230, 0.35);
 }
 body.phase-night .moon, body.phase-dawn .moon { opacity: 0.95 }
-body:not(.phase-night):not(.phase-dawn) .sun { opacity: 1 }
+body.phase-morning .sun, body.phase-day .sun, body.phase-golden .sun, body.phase-dusk .sun { opacity: 1 }
 body.cond-cloudy .sun, body.cond-cloudy .moon,
 body.cond-rain .sun, body.cond-heavy-rain .sun, body.cond-thunderstorm .sun,
 body.cond-drizzle .sun, body.cond-sleet .sun, body.cond-fog .sun { opacity: 0.35 }
-body.phase-night .sun, body.phase-dawn .sun { opacity: 0 }
+body.phase-night .sun, body.phase-dawn .sun,
+body.phase-morning .moon, body.phase-day .moon, body.phase-golden .moon, body.phase-dusk .moon { opacity: 0 }
 
 /* Stars. */
 .stars { position: fixed; inset: 0; z-index: -2; opacity: 0; transition: opacity 2s ease; pointer-events: none }
