@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#87b5d9">
+<title>MultiWeather</title>
+<style>
+:root {
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.5rem;
+    --space-6: 2rem;
+    --space-7: 3rem;
+    --ink: #f5f7fa;
+    --ink-soft: rgba(245, 247, 250, 0.82);
+    --panel: rgba(10, 18, 32, 0.38);
+    --panel-line: rgba(255, 255, 255, 0.14);
+}
+* { box-sizing: border-box; margin: 0; padding: 0 }
+html, body { height: 100% }
+body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--ink);
+    overflow-x: hidden;
+    background: linear-gradient(to bottom, #87b5d9, #c9e0ee);
+}
+
+/* Sky phases: natural gradients, shifted darker/desaturated for bad weather via filter overlays. */
+.sky { position: fixed; inset: 0; z-index: -3; transition: opacity 1.2s ease; }
+body.phase-night .sky    { background: linear-gradient(to bottom, #04070f 0%, #0a1226 55%, #152038 100%) }
+body.phase-dawn .sky     { background: linear-gradient(to bottom, #2c3a5e 0%, #7c5a78 45%, #e8967a 75%, #f7c489 100%) }
+body.phase-morning .sky  { background: linear-gradient(to bottom, #4d7cb8 0%, #7fb0dd 55%, #cfe6ef 100%) }
+body.phase-day .sky      { background: linear-gradient(to bottom, #2e6cb5 0%, #5fa3d8 60%, #a8d3ea 100%) }
+body.phase-golden .sky   { background: linear-gradient(to bottom, #3c5a94 0%, #b07a52 55%, #f0a95c 85%, #ffd58f 100%) }
+body.phase-dusk .sky     { background: linear-gradient(to bottom, #1c2447 0%, #4a3a66 45%, #b65a4e 80%, #e88d57 100%) }
+
+/* Bad weather: darker, desaturated veil over the sky. */
+.sky::after { content: ""; position: absolute; inset: 0; background: rgba(24, 30, 40, 0); transition: background 1.2s ease }
+body.cond-cloudy .sky::after, body.cond-fog .sky::after { background: rgba(90, 100, 114, 0.42) }
+body.cond-drizzle .sky::after, body.cond-rain .sky::after, body.cond-sleet .sky::after { background: rgba(52, 62, 76, 0.5) }
+body.cond-heavy-rain .sky::after, body.cond-thunderstorm .sky::after { background: rgba(26, 32, 44, 0.6) }
+body.cond-snow .sky::after, body.cond-heavy-snow .sky::after { background: rgba(120, 132, 148, 0.38) }
+
+/* Celestial bodies. */
+.sun, .moon { position: fixed; z-index: -2; border-radius: 50%; opacity: 0; transition: opacity 1.5s ease, left 2s ease, top 2s ease; pointer-events: none }
+.sun {
+    width: 5rem; height: 5rem;
+    background: radial-gradient(circle, #fff8e0 0%, #ffe9a8 30%, rgba(255, 200, 90, 0.35) 60%, rgba(255, 200, 90, 0) 100%);
+    box-shadow: 0 0 2.5rem 1rem rgba(255, 214, 120, 0.3);
+}
+.moon {
+    width: 3.4rem; height: 3.4rem;
+    background: radial-gradient(circle at 38% 35%, #f2f4f8 0%, #c9d2e0 60%, #a8b4c8 100%);
+    box-shadow: 0 0 2.2rem 0.7rem rgba(190, 205, 230, 0.35);
+}
+body.phase-night .moon, body.phase-dawn .moon { opacity: 0.95 }
+body:not(.phase-night):not(.phase-dawn) .sun { opacity: 1 }
+body.cond-cloudy .sun, body.cond-cloudy .moon,
+body.cond-rain .sun, body.cond-heavy-rain .sun, body.cond-thunderstorm .sun,
+body.cond-drizzle .sun, body.cond-sleet .sun, body.cond-fog .sun { opacity: 0.35 }
+body.phase-night .sun, body.phase-dawn .sun { opacity: 0 }
+
+/* Stars. */
+.stars { position: fixed; inset: 0; z-index: -2; opacity: 0; transition: opacity 2s ease; pointer-events: none }
+body.phase-night .stars, body.phase-dusk .stars { opacity: 1 }
+.star { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #e8eeff; animation: twinkle 3s ease-in-out infinite }
+@keyframes twinkle { 0%, 100% { opacity: 0.25 } 50% { opacity: 1 } }
+
+/* Weather layers. */
+.weather-layer { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none }
+.cloud {
+    position: absolute;
+    background: rgba(255, 255, 255, 0.85);
+    border-radius: 50%;
+    filter: blur(1.2rem);
+    opacity: 0;
+    animation: drift linear infinite;
+}
+body.cond-partly-cloudy .cloud, body.cond-mostly-clear .cloud:nth-child(-n+2), body.cond-cloudy .cloud,
+body.cond-rain .cloud, body.cond-heavy-rain .cloud, body.cond-drizzle .cloud, body.cond-sleet .cloud,
+body.cond-thunderstorm .cloud, body.cond-snow .cloud, body.cond-heavy-snow .cloud { opacity: 0.55 }
+body.cond-cloudy .cloud, body.cond-heavy-rain .cloud, body.cond-thunderstorm .cloud { opacity: 0.8; background: rgba(150, 158, 170, 0.8) }
+body.cond-rain .cloud, body.cond-drizzle .cloud, body.cond-sleet .cloud, body.cond-snow .cloud, body.cond-heavy-snow .cloud { background: rgba(180, 188, 200, 0.75) }
+@keyframes drift { from { transform: translateX(-30vw) } to { transform: translateX(130vw) } }
+
+.rain-layer, .snow-layer, .fog-layer, .flash-layer { position: absolute; inset: 0; opacity: 0; transition: opacity 1s ease }
+.rain-layer { transform: rotate(7deg); inset: -12% }
+.drop { position: absolute; top: -6%; width: 1px; background: linear-gradient(to bottom, transparent, rgba(200, 220, 240, 0.6)); animation: raindrop linear infinite }
+@keyframes raindrop { from { transform: translateY(-4vh) } to { transform: translateY(118vh) } }
+body.cond-drizzle .rain-layer { opacity: 0.35 }
+body.cond-rain .rain-layer, body.cond-sleet .rain-layer { opacity: 0.6 }
+body.cond-heavy-rain .rain-layer, body.cond-thunderstorm .rain-layer { opacity: 0.9 }
+
+.flake { position: absolute; top: -4%; border-radius: 50%; background: rgba(255, 255, 255, 0.9); animation: snowfall linear infinite }
+@keyframes snowfall { from { transform: translateY(-2vh) translateX(0) } to { transform: translateY(104vh) translateX(4vw) } }
+body.cond-snow .snow-layer, body.cond-heavy-snow .snow-layer, body.cond-sleet .snow-layer { opacity: 1 }
+
+.fog-layer { display: flex; flex-direction: column; justify-content: space-evenly }
+.fog-band { height: 16vh; background: linear-gradient(to right, transparent, rgba(215, 222, 230, 0.55) 25%, rgba(215, 222, 230, 0.55) 75%, transparent); filter: blur(0.7rem); animation: fogslide 14s ease-in-out infinite alternate }
+@keyframes fogslide { from { transform: translateX(-8vw) } to { transform: translateX(8vw) } }
+body.cond-fog .fog-layer { opacity: 1 }
+
+.flash-layer { background: rgba(240, 244, 255, 0.9) }
+body.cond-thunderstorm .flash-layer { animation: lightning 7s linear infinite }
+@keyframes lightning {
+    0%, 100% { opacity: 0 }
+    3% { opacity: 0.85 }
+    4.5% { opacity: 0.1 }
+    6% { opacity: 0.6 }
+    8%, 96% { opacity: 0 }
+}
+
+/* Content. */
+.page { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; padding: var(--space-5); }
+.wordmark { font-size: 0.85rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-soft); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.35) }
+
+main { flex: 1; display: flex; align-items: center; justify-content: center }
+.panel {
+    width: 100%; max-width: 30rem;
+    padding: var(--space-6);
+    border-radius: var(--space-4);
+    background: var(--panel);
+    border: 1px solid var(--panel-line);
+    backdrop-filter: blur(10px) saturate(1.2);
+    -webkit-backdrop-filter: blur(10px) saturate(1.2);
+    box-shadow: 0 8px 40px rgba(0, 0, 0, 0.22);
+}
+@supports not (backdrop-filter: blur(1px)) {
+    .panel { background: rgba(10, 18, 32, 0.82) }
+}
+
+h1 { font-size: 1.35rem; font-weight: 650; line-height: 1.25 }
+.summary { color: var(--ink-soft); margin-top: var(--space-1); font-size: 0.95rem }
+.temperature { font-size: clamp(4rem, 18vw, 6.5rem); font-weight: 250; line-height: 1.05; margin-top: var(--space-3); font-variant-numeric: tabular-nums; letter-spacing: -0.02em }
+.temperature .unit { font-size: 0.4em; font-weight: 300; vertical-align: super; color: var(--ink-soft) }
+.details { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin-top: var(--space-4); font-size: 0.88rem; color: var(--ink-soft) }
+.details strong { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums }
+.greeting { font-size: 1.6rem; font-weight: 400; margin-top: var(--space-2) }
+.fallback-line { color: var(--ink-soft); margin-top: var(--space-3); font-size: 0.95rem; line-height: 1.5 }
+.status { margin-top: var(--space-4); font-size: 0.85rem; color: var(--ink-soft) }
+.retry {
+    margin-top: var(--space-3); padding: var(--space-2) var(--space-4);
+    font: inherit; font-size: 0.88rem; font-weight: 600; color: #0a1420;
+    background: rgba(255, 255, 255, 0.92); border: 0; border-radius: var(--space-2); cursor: pointer;
+}
+.retry:hover { background: #ffffff }
+.retry:focus-visible, a:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; border-radius: 2px }
+[hidden] { display: none !important }
+
+footer { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); justify-content: center; font-size: 0.78rem; color: var(--ink-soft); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.3) }
+footer a { color: var(--ink); text-decoration: none; border-bottom: 1px solid rgba(255, 255, 255, 0.4) }
+footer a:hover { border-bottom-color: #ffffff }
+
+@media (max-width: 480px) {
+    .page { padding: var(--space-4) }
+    .panel { padding: var(--space-5) }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important }
+}
+</style>
+</head>
+<body class="phase-day cond-clear">
+<div class="sky" aria-hidden="true"></div>
+<div class="stars" id="stars" aria-hidden="true"></div>
+<div class="sun" id="sun" aria-hidden="true"></div>
+<div class="moon" id="moon" aria-hidden="true"></div>
+<div class="weather-layer" aria-hidden="true">
+    <div class="cloud" style="width:22rem;height:6rem;top:8%;animation-duration:85s"></div>
+    <div class="cloud" style="width:16rem;height:5rem;top:22%;animation-duration:110s;animation-delay:-40s"></div>
+    <div class="cloud" style="width:26rem;height:7rem;top:15%;animation-duration:70s;animation-delay:-65s"></div>
+    <div class="cloud" style="width:14rem;height:4.5rem;top:32%;animation-duration:95s;animation-delay:-20s"></div>
+    <div class="rain-layer"></div>
+    <div class="snow-layer" id="snowLayer"></div>
+    <div class="fog-layer">
+        <div class="fog-band"></div>
+        <div class="fog-band" style="animation-delay:-7s"></div>
+        <div class="fog-band" style="animation-delay:-3s"></div>
+    </div>
+    <div class="flash-layer"></div>
+</div>
+
+<div class="page">
+    <header><span class="wordmark">MultiWeather</span></header>
+    <main>
+        <section class="panel" aria-live="polite">
+            <h1 id="location">Your location</h1>
+            <p class="summary" id="summary"></p>
+            <div id="weatherBlock" hidden>
+                <div class="temperature"><span id="tempValue"></span><span class="unit" id="tempUnit">°C</span></div>
+                <div class="details" id="details"></div>
+            </div>
+            <div id="fallbackBlock">
+                <p class="greeting" id="greeting"></p>
+                <p class="fallback-line" id="fallbackLine"></p>
+            </div>
+            <p class="status" id="status" aria-busy="false"></p>
+            <button type="button" class="retry" id="retry" hidden>Use my location</button>
+        </section>
+    </main>
+    <footer>
+        <span><a href="https://github.com/igoramadas/multiweather" rel="noopener">Powered by MultiWeather</a></span>
+        <span><a href="https://open-meteo.com/" rel="noopener">Weather data by Open-Meteo</a></span>
+    </footer>
+</div>
+
+<script>
+(function () {
+    "use strict"
+
+    var el = function (id) { return document.getElementById(id) }
+    var state = { condition: "clear", phase: "day", units: "metric", denied: false, refreshTimer: null }
+
+    // Conditions and summaries, mirroring the MultiWeather provider mapping.
+    var summaries = {
+        "clear": "Clear", "mostly-clear": "Mostly clear", "partly-cloudy": "Partly cloudy", "cloudy": "Cloudy",
+        "fog": "Fog", "drizzle": "Drizzle", "rain": "Rain", "heavy-rain": "Heavy rain", "sleet": "Sleet",
+        "snow": "Snow", "heavy-snow": "Heavy snow", "thunderstorm": "Thunderstorm"
+    }
+    var wmoToCondition = function (code) {
+        if (code == 0) return "clear"
+        if (code == 1) return "mostly-clear"
+        if (code == 2) return "partly-cloudy"
+        if (code == 3) return "cloudy"
+        if (code == 45 || code == 48) return "fog"
+        if (code == 56 || code == 57 || code == 66 || code == 67) return "sleet"
+        if (code >= 51 && code <= 55) return "drizzle"
+        if (code == 65 || code == 82) return "heavy-rain"
+        if ((code >= 61 && code <= 64) || code == 80 || code == 81) return "rain"
+        if (code == 75 || code == 86) return "heavy-snow"
+        if ((code >= 71 && code <= 77) || code == 85) return "snow"
+        if (code >= 95) return "thunderstorm"
+        return "partly-cloudy"
+    }
+
+    var themeColors = { night: "#0a1226", dawn: "#7c5a78", morning: "#4d7cb8", day: "#2e6cb5", golden: "#b07a52", dusk: "#4a3a66" }
+    var phases = ["night", "dawn", "morning", "day", "golden", "dusk"]
+
+    // Time-of-day phase from a fractional hour. Dawn and golden hour frame sunrise/sunset roughly.
+    var phaseForHour = function (hour) {
+        if (hour < 5 || hour >= 22) return "night"
+        if (hour < 7.5) return "dawn"
+        if (hour < 10) return "morning"
+        if (hour < 16.5) return "day"
+        if (hour < 18.5) return "golden"
+        return "dusk"
+    }
+
+    // Phase for real data, using the is_day flag and today's sunrise/sunset times.
+    var phaseForData = function (isDay, now, sunrise, sunset) {
+        var hourMs = 3600000
+        if (!isDay) {
+            if (sunrise && sunrise - now >= 0 && sunrise - now < hourMs) return "dawn"
+            if (sunset && now - sunset >= 0 && now - sunset < hourMs) return "dusk"
+            return "night"
+        }
+        if (sunrise && now - sunrise >= 0 && now - sunrise < hourMs) return "dawn"
+        if (sunrise && now - sunrise >= hourMs && now - sunrise < 3 * hourMs) return "morning"
+        if (sunset && sunset - now >= 0 && sunset - now < hourMs) return "golden"
+        return "day"
+    }
+
+    var applyScene = function (phase, condition, sunProgress) {
+        for (var i = 0; i < phases.length; i++) document.body.classList.remove("phase-" + phases[i])
+        document.body.className.split(/\s+/).forEach(function (c) {
+            if (c.indexOf("cond-") === 0) document.body.classList.remove(c)
+        })
+        document.body.classList.add("phase-" + phase, "cond-" + condition)
+        var meta = document.querySelector('meta[name="theme-color"]')
+        if (meta) meta.setAttribute("content", themeColors[phase] || themeColors.day)
+
+        // Sun position roughly follows the hour arc; moon sits opposite.
+        var hour = new Date().getHours() + new Date().getMinutes() / 60
+        var dayProgress = typeof sunProgress === "number" ? sunProgress : Math.min(1, Math.max(0, (hour - 6) / 12))
+        el("sun").style.left = (8 + dayProgress * 84) + "vw"
+        el("sun").style.top = (38 - Math.sin(dayProgress * Math.PI) * 30) + "vh"
+        el("moon").style.left = "72vw"
+        el("moon").style.top = "14vh"
+    }
+
+    var cityFromTimezone = function (tz) {
+        if (!tz || tz.indexOf("/") < 0) return null
+        var city = tz.split("/").pop().replace(/_/g, " ")
+        return city || null
+    }
+
+    var browserTimezone = function () {
+        try { return Intl.DateTimeFormat().resolvedOptions().timeZone } catch (ex) { return null }
+    }
+
+    var browserIsUS = function () {
+        try { return new Intl.Locale(navigator.language).maximize().region === "US" } catch (ex) { return false }
+    }
+
+    var formatTime = function (date) {
+        return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    }
+
+    var setStatus = function (text, busy) {
+        el("status").textContent = text || ""
+        el("status").hidden = !text
+        el("status").setAttribute("aria-busy", busy ? "true" : "false")
+    }
+
+    // Fallback scene: fair weather matching the local machine time, no fabricated numbers.
+    var renderFallback = function (reason) {
+        var now = new Date()
+        var phase = phaseForHour(now.getHours() + now.getMinutes() / 60)
+        applyScene(phase, "clear")
+
+        var hour = now.getHours()
+        var greeting = hour < 5 ? "Good night" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : hour < 22 ? "Good evening" : "Good night"
+        el("greeting").textContent = greeting
+        el("location").textContent = cityFromTimezone(browserTimezone()) || "Your location"
+        el("summary").textContent = ""
+        el("fallbackLine").textContent = "It's " + formatTime(now) + " where you are, and here's a fair-weather sky to match."
+        el("weatherBlock").hidden = true
+        el("fallbackBlock").hidden = false
+
+        if (reason !== undefined) state.reason = reason
+        if (reason === "denied") {
+            setStatus("Location access was denied, showing a fair-weather sky for your local time.")
+            el("retry").hidden = true
+        } else if (reason === "unavailable") {
+            setStatus("Location isn't available in this browser, showing a fair-weather sky for your local time.")
+            el("retry").hidden = true
+        } else if (reason) {
+            setStatus("Location unavailable, showing a fair-weather sky for your local time.")
+            el("retry").hidden = false
+        }
+    }
+
+    var detailItem = function (label, value) {
+        var span = document.createElement("span")
+        var strong = document.createElement("strong")
+        strong.textContent = value
+        span.textContent = label + " "
+        span.appendChild(strong)
+        return span
+    }
+
+    var renderWeather = function (json) {
+        var current = json.current
+        var daily = json.daily || {}
+        var units = state.units
+        var tempUnit = units === "us" ? "°F" : "°C"
+        var speedUnit = units === "us" ? "mph" : "km/h"
+
+        var condition = wmoToCondition(current.weather_code)
+        var now = new Date()
+        var sunrise = daily.sunrise && daily.sunrise[0] ? new Date(daily.sunrise[0] * 1000) : null
+        var sunset = daily.sunset && daily.sunset[0] ? new Date(daily.sunset[0] * 1000) : null
+        var phase = phaseForData(current.is_day === 1, now, sunrise, sunset)
+        var sunProgress = null
+        if (sunrise && sunset && sunset > sunrise) {
+            sunProgress = Math.min(1, Math.max(0, (now - sunrise) / (sunset - sunrise)))
+        }
+        applyScene(phase, condition, sunProgress)
+
+        el("location").textContent = cityFromTimezone(json.timezone) || "Your location"
+        el("summary").textContent = summaries[condition] || "Partly cloudy"
+        el("tempValue").textContent = Math.round(current.temperature_2m)
+        el("tempUnit").textContent = tempUnit
+
+        var details = el("details")
+        details.textContent = ""
+        if (typeof current.apparent_temperature === "number") details.appendChild(detailItem("Feels like", Math.round(current.apparent_temperature) + tempUnit))
+        if (daily.temperature_2m_max && daily.temperature_2m_min) details.appendChild(detailItem("High / Low", Math.round(daily.temperature_2m_max[0]) + "° / " + Math.round(daily.temperature_2m_min[0]) + "°"))
+        if (typeof current.relative_humidity_2m === "number") details.appendChild(detailItem("Humidity", Math.round(current.relative_humidity_2m) + "%"))
+        if (typeof current.wind_speed_10m === "number") details.appendChild(detailItem("Wind", Math.round(current.wind_speed_10m) + " " + speedUnit))
+        details.appendChild(detailItem("Local time", formatTime(now)))
+
+        el("fallbackBlock").hidden = true
+        el("weatherBlock").hidden = false
+        setStatus("")
+        el("retry").hidden = true
+    }
+
+    var fetchWeather = function (lat, lon) {
+        var params = "latitude=" + lat.toFixed(3) + "&longitude=" + lon.toFixed(3) +
+            "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day" +
+            "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=1&timeformat=unixtime"
+        if (state.units === "us") params += "&temperature_unit=fahrenheit&wind_speed_unit=mph"
+
+        var controller = new AbortController()
+        var timer = setTimeout(function () { controller.abort() }, 8000)
+
+        fetch("https://api.open-meteo.com/v1/forecast?" + params, { signal: controller.signal })
+            .then(function (res) {
+                if (!res.ok) throw new Error("Bad response")
+                return res.json()
+            })
+            .then(function (json) {
+                clearTimeout(timer)
+                if (!json || !json.current || typeof json.current.temperature_2m !== "number") throw new Error("Missing data")
+                renderWeather(json)
+            })
+            .catch(function () {
+                clearTimeout(timer)
+                renderFallback("failed")
+            })
+    }
+
+    var locate = function () {
+        if (!navigator.geolocation || !window.isSecureContext) {
+            renderFallback("unavailable")
+            return
+        }
+        el("retry").hidden = true
+        state.pending = true
+        setStatus("Fetching local weather…", true)
+        navigator.geolocation.getCurrentPosition(
+            function (position) {
+                state.pending = false
+                fetchWeather(position.coords.latitude, position.coords.longitude)
+            },
+            function (error) {
+                state.pending = false
+                renderFallback(error && error.code === 1 ? "denied" : "failed")
+            },
+            { timeout: 10000, maximumAge: 600000, enableHighAccuracy: false }
+        )
+    }
+
+    // Stars and snowflakes, generated once.
+    var stars = el("stars")
+    for (var i = 0; i < 70; i++) {
+        var star = document.createElement("span")
+        star.className = "star"
+        star.style.left = Math.random() * 100 + "vw"
+        star.style.top = Math.random() * 65 + "vh"
+        star.style.animationDelay = (Math.random() * 3) + "s"
+        star.style.animationDuration = (2 + Math.random() * 3) + "s"
+        stars.appendChild(star)
+    }
+    var rainLayer = document.querySelector(".rain-layer")
+    for (var k = 0; k < 80; k++) {
+        var drop = document.createElement("span")
+        drop.className = "drop"
+        drop.style.height = (12 + Math.random() * 8) + "px"
+        drop.style.left = Math.random() * 100 + "%"
+        drop.style.animationDuration = (0.5 + Math.random() * 0.4) + "s"
+        drop.style.animationDelay = -(Math.random() * 2) + "s"
+        rainLayer.appendChild(drop)
+    }
+    var snowLayer = el("snowLayer")
+    for (var j = 0; j < 40; j++) {
+        var flake = document.createElement("span")
+        var size = 2 + Math.random() * 4
+        flake.className = "flake"
+        flake.style.width = size + "px"
+        flake.style.height = size + "px"
+        flake.style.left = Math.random() * 100 + "vw"
+        flake.style.animationDuration = (6 + Math.random() * 8) + "s"
+        flake.style.animationDelay = -(Math.random() * 10) + "s"
+        snowLayer.appendChild(flake)
+    }
+
+    state.units = browserIsUS() ? "us" : "metric"
+
+    el("retry").addEventListener("click", locate)
+
+    // Initial render: fallback immediately, then try geolocation.
+    renderFallback()
+    locate()
+
+    // Refresh weather every 15 minutes when a position was granted.
+    setInterval(function () {
+        if (!el("weatherBlock").hidden) locate()
+    }, 15 * 60 * 1000)
+
+    // Update the clock and fallback phase every minute. While a geolocation request is
+    // still pending, keep the loading status as is.
+    setInterval(function () {
+        if (el("weatherBlock").hidden) {
+            if (!state.pending) renderFallback(state.reason)
+        } else {
+            var now = new Date()
+            var details = el("details")
+            var spans = details.querySelectorAll("span")
+            if (spans.length) {
+                var last = spans[spans.length - 1].querySelector("strong")
+                if (last) last.textContent = formatTime(now)
+            }
+        }
+    }, 60000)
+})()
+</script>
+</body>
+</html>
