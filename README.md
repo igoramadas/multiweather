@@ -95,11 +95,12 @@ The settings files are watched by default (`server.watchSettings`), so tokens ca
 
 ### Endpoints
 
-| Endpoint        | Parameters                                     | Description                                         |
-| --------------- | ---------------------------------------------- | --------------------------------------------------- |
-| `GET /now`      | `key`, `lat`, `lon`, `provider` (optional)     | Current weather.                                    |
-| `GET /forecast` | `key`, `lat`, `lon`, `days`, `provider` (opt.) | Daily forecasts (with hourly data), starting today. |
-| `GET /health`   |                                                | Health check, no authentication needed.             |
+| Endpoint        | Parameters                                     | Description                                                                  |
+| --------------- | ---------------------------------------------- | ---------------------------------------------------------------------------- |
+| `GET /`         |                                                | Homepage with the weather at the browser's location (`server.showHomepage`). |
+| `GET /now`      | `key`, `lat`, `lon`, `provider` (optional)     | Current weather.                                                             |
+| `GET /forecast` | `key`, `lat`, `lon`, `days`, `provider` (opt.) | Daily forecasts (with hourly data), starting today.                          |
+| `GET /health`   |                                                | Health check, no authentication needed.                                      |
 
 ```bash
 curl "https://weather.example.com/now?key=TOKEN&lat=52.3676&lon=4.9041"
