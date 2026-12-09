@@ -127,6 +127,9 @@
             "port": 8080,
             // Set to an IP to bind to a specific interface, or null to listen on all.
             "host": null,
+            // Serve a homepage at "/" showing the weather at the browser's location. The browser fetches the data directly
+            // from Open-Meteo, so it doesn't use the server's provider quotas or tokens. Set to false to return 404 instead.
+            "showHomepage": true,
             // Trust the CF-Connecting-IP, X-Forwarded-For and X-Forwarded-Host headers? Only enable this if the server
             // runs behind a trusted reverse proxy (Cloudflare, Caddy, Nginx, etc) and is not reachable directly.
             "trustProxy": false,

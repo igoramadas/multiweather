@@ -7,6 +7,7 @@ import logger from "anyhow"
 import setmeup from "setmeup"
 import {loadFile} from "setmeup/lib/utils"
 import crypto from "node:crypto"
+import fs from "node:fs"
 import http from "node:http"
 import path from "node:path"
 import {AddressInfo, isIP} from "node:net"
@@ -117,7 +118,8 @@ export const getRateLimitKey = (ip: string): string => {
 const defaultMaxRateLimitIps = 100000
 
 /**
- * Standalone HTTP server, exposing the /now and /forecast endpoints.
+ * Standalone HTTP server, exposing the /now and /forecast endpoints, plus a homepage at /
+ * (weather at the browser's location, fetched by the browser directly from Open-Meteo).
  */
 export class Server {
     private constructor() {}
@@ -261,6 +263,12 @@ export class Server {
             }
 
             this.checkHost(req)
+
+            // Homepage, served before the browser checks so it can't be blocked by blockBrowsers.
+            if (url.pathname == "/" && this.settings.showHomepage) {
+                return this.sendHomepage(res, req)
+            }
+
             this.checkReferer(req)
             this.checkUserAgent(req)
             this.checkBrowser(req)
@@ -310,6 +318,30 @@ export class Server {
             "X-Content-Type-Options": "nosniff"
         })
         res.end(req.method == "HEAD" ? undefined : json)
+    }
+
+    /** Cached homepage HTML, read once from disk. */
+    private homepage: Buffer = null
+
+    /**
+     * Send the homepage HTML. Reads the file lazily and caches it in memory. Errors are thrown
+     * inside the handle() try block, so they become a regular 500 response.
+     */
+    private sendHomepage = (res: http.ServerResponse, req: http.IncomingMessage): void => {
+        if (res.headersSent) return
+        if (!this.homepage) {
+            this.homepage = fs.readFileSync(path.join(__dirname, "..", "homepage.html"))
+        }
+        res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Length": this.homepage.length,
+            "Cache-Control": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Permissions-Policy": "geolocation=(self)",
+            "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://api.open-meteo.com; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        })
+        res.end(req.method == "HEAD" ? undefined : this.homepage)
     }
 
     /**

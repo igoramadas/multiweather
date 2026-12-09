@@ -334,6 +334,20 @@ describe("MultiWeather", function () {
             return {status: res.status, body: await res.json()}
         }
 
+        it("Serves the homepage at /", async function () {
+            globalThis.fetch = originalFetch
+
+            const homepage = await fetch(`${baseUrl}/`)
+            expect(homepage.status).to.equal(200)
+            expect(homepage.headers.get("content-type")).to.match(/^text\/html/)
+            expect(await homepage.text()).to.contain("<html")
+
+            settings().server.showHomepage = false
+            const disabled = await fetch(`${baseUrl}/`)
+            expect(disabled.status).to.equal(404)
+            settings().server.showHomepage = true
+        })
+
         it("Requires a valid key", async function () {
             expect((await get("/now?lat=1&lon=1")).status).to.equal(401)
             expect((await get("/now?lat=1&lon=1&key=wrong")).status).to.equal(401)

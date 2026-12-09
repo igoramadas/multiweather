@@ -1,5 +1,9 @@
 # Changelog for MultiWeather
 
+## 1.1.0
+
+- NEW! Server option `showHomepage` (enabled by default) to serve a homepage at `/` with the weather at the browser's location.
+
 ## 1.0.1
 
 - NEW! Server option `signing` for HMAC-SHA256 signed requests, so tokens are never sent over the wire.
