@@ -1,6 +1,6 @@
 {
     "name": "multiweather",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "description": "Fetch current weather and forecasts from multiple providers using a single, standardized API. Use it as a library or as a standalone HTTP server.",
     "keywords": [
         "weather",

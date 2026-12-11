@@ -117,6 +117,10 @@ export const getRateLimitKey = (ip: string): string => {
 /** Default maximum number of IPs tracked for rate limiting. */
 const defaultMaxRateLimitIps = 100000
 
+/** Self-hosted Umami analytics origin and tracking script snippet (injected into homepage when server.analytics is enabled). */
+const umamiOrigin = "https://todeolho.ramadas.net"
+const umamiScript = `<script defer src="${umamiOrigin}/script.js" data-website-id="e424cece-f0e5-4bcc-95f7-39e8a1693fff"></script>`
+
 /**
  * Standalone HTTP server, exposing the /now and /forecast endpoints, plus a homepage at /
  * (weather at the browser's location, fetched by the browser directly from Open-Meteo).
@@ -320,28 +324,36 @@ export class Server {
         res.end(req.method == "HEAD" ? undefined : json)
     }
 
-    /** Cached homepage HTML, read once from disk. */
-    private homepage: Buffer = null
+    /** Cached homepage HTML buffers (without and with analytics), read once from disk. */
+    private homepage: {plain: Buffer; analytics: Buffer} = null
 
     /**
-     * Send the homepage HTML. Reads the file lazily and caches it in memory. Errors are thrown
+     * Send the homepage HTML. Reads the file lazily and caches both variants in memory. Errors are thrown
      * inside the handle() try block, so they become a regular 500 response.
      */
     private sendHomepage = (res: http.ServerResponse, req: http.IncomingMessage): void => {
         if (res.headersSent) return
         if (!this.homepage) {
-            this.homepage = fs.readFileSync(path.join(__dirname, "..", "homepage.html"))
+            const html = fs.readFileSync(path.join(__dirname, "..", "homepage.html"), "utf8")
+            this.homepage = {
+                plain: Buffer.from(html),
+                analytics: Buffer.from(html.replace("</head>", `${umamiScript}\n</head>`))
+            }
         }
+        const analytics = Boolean(this.settings.analytics)
+        const body = analytics ? this.homepage.analytics : this.homepage.plain
+        const scriptSrc = analytics ? `'unsafe-inline' ${umamiOrigin}` : "'unsafe-inline'"
+        const connectSrc = analytics ? `https://api.open-meteo.com ${umamiOrigin}` : "https://api.open-meteo.com"
         res.writeHead(200, {
             "Content-Type": "text/html; charset=utf-8",
-            "Content-Length": this.homepage.length,
+            "Content-Length": body.length,
             "Cache-Control": "no-cache",
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
             "Permissions-Policy": "geolocation=(self)",
-            "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://api.open-meteo.com; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+            "Content-Security-Policy": `default-src 'none'; script-src ${scriptSrc}; style-src 'unsafe-inline'; connect-src ${connectSrc}; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
         })
-        res.end(req.method == "HEAD" ? undefined : this.homepage)
+        res.end(req.method == "HEAD" ? undefined : body)
     }
 
     /**

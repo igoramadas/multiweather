@@ -337,10 +337,33 @@ describe("MultiWeather", function () {
         it("Serves the homepage at /", async function () {
             globalThis.fetch = originalFetch
 
+            expect(settings().server.analytics).to.equal(false)
+
             const homepage = await fetch(`${baseUrl}/`)
             expect(homepage.status).to.equal(200)
             expect(homepage.headers.get("content-type")).to.match(/^text\/html/)
-            expect(await homepage.text()).to.contain("<html")
+            const csp = homepage.headers.get("content-security-policy")
+            expect(csp).to.contain("script-src 'unsafe-inline';")
+            expect(csp).to.contain("connect-src https://api.open-meteo.com;")
+            expect(csp).to.not.contain("https://todeolho.ramadas.net")
+            const html = await homepage.text()
+            expect(html).to.contain("<html")
+            expect(html).to.not.contain("https://todeolho.ramadas.net")
+
+            settings().server.analytics = true
+            try {
+                const withAnalytics = await fetch(`${baseUrl}/`)
+                expect(withAnalytics.status).to.equal(200)
+                const analyticsCsp = withAnalytics.headers.get("content-security-policy")
+                expect(analyticsCsp).to.contain("script-src 'unsafe-inline' https://todeolho.ramadas.net;")
+                expect(analyticsCsp).to.contain("connect-src https://api.open-meteo.com https://todeolho.ramadas.net;")
+                const analyticsHtml = await withAnalytics.text()
+                const snippet = '<script defer src="https://todeolho.ramadas.net/script.js" data-website-id="e424cece-f0e5-4bcc-95f7-39e8a1693fff"></script>'
+                expect(analyticsHtml).to.contain(snippet)
+                expect(analyticsHtml.indexOf(snippet)).to.be.below(analyticsHtml.indexOf("</head>"))
+            } finally {
+                settings().server.analytics = false
+            }
 
             settings().server.showHomepage = false
             const disabled = await fetch(`${baseUrl}/`)
