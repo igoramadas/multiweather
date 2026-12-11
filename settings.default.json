@@ -130,6 +130,8 @@
             // Serve a homepage at "/" showing the weather at the browser's location. The browser fetches the data directly
             // from Open-Meteo, so it doesn't use the server's provider quotas or tokens. Set to false to return 404 instead.
             "showHomepage": true,
+            // Include the Umami analytics script on the homepage and allow it in the Content-Security-Policy?
+            "analytics": false,
             // Trust the CF-Connecting-IP, X-Forwarded-For and X-Forwarded-Host headers? Only enable this if the server
             // runs behind a trusted reverse proxy (Cloudflare, Caddy, Nginx, etc) and is not reachable directly.
             "trustProxy": false,

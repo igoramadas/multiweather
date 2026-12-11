@@ -2,7 +2,7 @@
 
 ## 1.1.1
 
-- Added Umami analytics tracking script to the homepage and allowed it in the homepage Content-Security-Policy.
+- NEW! Server option `analytics` (disabled by default) to include the Umami analytics script on the homepage and allow it in the homepage Content-Security-Policy.
 
 ## 1.1.0
 

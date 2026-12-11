@@ -102,6 +102,8 @@ The settings files are watched by default (`server.watchSettings`), so tokens ca
 | `GET /forecast` | `key`, `lat`, `lon`, `days`, `provider` (opt.) | Daily forecasts (with hourly data), starting today.                          |
 | `GET /health`   |                                                | Health check, no authentication needed.                                      |
 
+Set `server.analytics` to `true` (or `SMU_multiweather_server_analytics=true`) to include the Umami analytics script on the homepage and allow it in the homepage Content-Security-Policy (`false` by default).
+
 ```bash
 curl "https://weather.example.com/now?key=TOKEN&lat=52.3676&lon=4.9041"
 curl "https://weather.example.com/forecast?key=TOKEN&lat=52.3676&lon=4.9041&days=5&provider=openmeteo"
