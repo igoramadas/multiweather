@@ -339,7 +339,7 @@ export class Server {
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
             "Permissions-Policy": "geolocation=(self)",
-            "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://api.open-meteo.com; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+            "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline' https://todeolho.ramadas.net; style-src 'unsafe-inline'; connect-src https://api.open-meteo.com https://todeolho.ramadas.net; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         })
         res.end(req.method == "HEAD" ? undefined : this.homepage)
     }

@@ -1,5 +1,9 @@
 # Changelog for MultiWeather
 
+## 1.1.1
+
+- Added Umami analytics tracking script to the homepage and allowed it in the homepage Content-Security-Policy.
+
 ## 1.1.0
 
 - NEW! Server option `showHomepage` (enabled by default) to serve a homepage at `/` with the weather at the browser's location.

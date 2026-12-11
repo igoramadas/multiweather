@@ -340,7 +340,12 @@ describe("MultiWeather", function () {
             const homepage = await fetch(`${baseUrl}/`)
             expect(homepage.status).to.equal(200)
             expect(homepage.headers.get("content-type")).to.match(/^text\/html/)
-            expect(await homepage.text()).to.contain("<html")
+            const csp = homepage.headers.get("content-security-policy")
+            expect(csp).to.contain("script-src 'unsafe-inline' https://todeolho.ramadas.net")
+            expect(csp).to.contain("connect-src https://api.open-meteo.com https://todeolho.ramadas.net")
+            const html = await homepage.text()
+            expect(html).to.contain("<html")
+            expect(html).to.contain('<script defer src="https://todeolho.ramadas.net/script.js" data-website-id="e424cece-f0e5-4bcc-95f7-39e8a1693fff"></script>')
 
             settings().server.showHomepage = false
             const disabled = await fetch(`${baseUrl}/`)
