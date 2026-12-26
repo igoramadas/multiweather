@@ -132,11 +132,12 @@ jobs:
                   app_file="${RUNNER_TEMP}/dokploy-app.json"
                   env_file="${RUNNER_TEMP}/dokploy-app.env"
                   payload_file="${RUNNER_TEMP}/dokploy-env.json"
+                  trap 'rm -f "$app_file" "$env_file" "${env_file}.new" "$payload_file"' EXIT
                   curl -fsSL "${DOKPLOY_URL}/api/application.one?applicationId=${DOKPLOY_APP_ID}" \
                     -H "x-api-key: ${DOKPLOY_API_KEY}" \
                     -o "$app_file"
                   jq -e --arg id "$DOKPLOY_APP_ID" '.applicationId == $id and has("buildArgs") and has("buildSecrets") and has("createEnvFile")' "$app_file" > /dev/null
-                  jq -r '.env // ""' "$app_file" > "$env_file"
+                  jq -j '.env // ""' "$app_file" > "$env_file"
                   awk -v key="SMU_multiweather_server_analytics" '
                     BEGIN { found = 0 }
                     {
@@ -152,6 +153,10 @@ jobs:
                     }
                     END { if (!found) print key "=true" }
                   ' "$env_file" > "${env_file}.new"
+                  if cmp -s "$env_file" "${env_file}.new"; then
+                    echo "Umami analytics already enabled on the Dokploy application"
+                    exit 0
+                  fi
                   jq -n \
                     --arg id "$DOKPLOY_APP_ID" \
                     --rawfile env "${env_file}.new" \
@@ -163,7 +168,6 @@ jobs:
                     -H "Content-Type: application/json" \
                     --data @"$payload_file" \
                     > /dev/null
-                  rm -f "$app_file" "$env_file" "${env_file}.new" "$payload_file"
                   echo "Umami analytics enabled on the Dokploy application"
             - name: Redeploy in Dokploy
               if: env.DOKPLOY_ENABLED == 'true'
@@ -198,9 +202,20 @@ jobs:
               env:
                   MULTIWEATHER_URL: ${{ secrets.MULTIWEATHER_URL }}
               run: |
-                  html="$(curl -fsS --max-time 10 "${MULTIWEATHER_URL%/}/")"
-                  csp="$(curl -fsSI --max-time 10 "${MULTIWEATHER_URL%/}/" | tr -d '\r' | awk 'BEGIN{IGNORECASE=1} /^content-security-policy:/ {print}')"
-                  echo "$html" | grep -q 'https://todeolho.ramadas.net/script.js'
-                  echo "$html" | grep -q 'data-website-id="e424cece-f0e5-4bcc-95f7-39e8a1693fff"'
-                  echo "$csp" | grep -q 'https://todeolho.ramadas.net'
-                  echo "Umami tracking is enabled"
+                  set -euo pipefail
+                  headers_file="${RUNNER_TEMP}/umami-headers.txt"
+                  body_file="${RUNNER_TEMP}/umami-body.html"
+                  trap 'rm -f "$headers_file" "$body_file"' EXIT
+                  for i in $(seq 1 12); do
+                    if curl -fsS --max-time 10 -D "$headers_file" "${MULTIWEATHER_URL%/}/" -o "$body_file" \
+                      && grep -q 'https://todeolho.ramadas.net/script.js' "$body_file" \
+                      && grep -q 'data-website-id="e424cece-f0e5-4bcc-95f7-39e8a1693fff"' "$body_file" \
+                      && tr -d '\r' < "$headers_file" | grep -qi '^content-security-policy:.*https://todeolho\.ramadas\.net'; then
+                      echo "Umami tracking is enabled"
+                      exit 0
+                    fi
+                    echo "Umami tracking not active yet, attempt ${i}"
+                    sleep 10
+                  done
+                  echo "::error::Umami tracking verification failed"
+                  exit 1
