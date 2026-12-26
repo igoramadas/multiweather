@@ -119,7 +119,28 @@ const defaultMaxRateLimitIps = 100000
 
 /** Self-hosted Umami analytics origin and tracking script snippet (injected into homepage when server.analytics is enabled). */
 const umamiOrigin = "https://todeolho.ramadas.net"
-const umamiScript = `<script defer src="${umamiOrigin}/script.js" data-website-id="e424cece-f0e5-4bcc-95f7-39e8a1693fff"></script>`
+const umamiBeforeSend = `<script>
+    window.umamiBeforeSend = (type, payload) => {
+        if (!payload || typeof payload.url !== "string") return payload
+
+        try {
+            const url = new URL(payload.url, window.location.origin)
+            const hostname = window.location.hostname.replace(/^www\./, "")
+            const site = hostname == "ramadas.net" ? "home" : hostname.split(".")[0]
+            const prefix = "/" + site
+
+            if (url.pathname !== prefix && !url.pathname.startsWith(prefix + "/")) {
+                url.pathname = prefix + url.pathname
+            }
+
+            const absolute = /^[a-z][a-z\d+.-]*:/i.test(payload.url)
+            return {...payload, url: absolute ? url.href : url.pathname + url.search + url.hash}
+        } catch {
+            return payload
+        }
+    }
+</script>`
+const umamiScript = `${umamiBeforeSend}\n<script defer src="${umamiOrigin}/script.js" data-website-id="e424cece-f0e5-4bcc-95f7-39e8a1693fff" data-before-send="umamiBeforeSend"></script>`
 
 /**
  * Standalone HTTP server, exposing the /now and /forecast endpoints, plus a homepage at /

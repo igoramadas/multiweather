@@ -1,5 +1,9 @@
 # Changelog for MultiWeather
 
+## 1.1.2
+
+- Umami page URLs on the homepage are prefixed with the site name, so sites sharing one Umami website ID are distinguishable in the Pages report.
+
 ## 1.1.1
 
 - NEW! Server option `analytics` (disabled by default) to include the Umami analytics script on the homepage and allow it in the homepage Content-Security-Policy.

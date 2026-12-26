@@ -358,8 +358,10 @@ describe("MultiWeather", function () {
                 expect(analyticsCsp).to.contain("script-src 'unsafe-inline' https://todeolho.ramadas.net;")
                 expect(analyticsCsp).to.contain("connect-src https://api.open-meteo.com https://todeolho.ramadas.net;")
                 const analyticsHtml = await withAnalytics.text()
-                const snippet = '<script defer src="https://todeolho.ramadas.net/script.js" data-website-id="e424cece-f0e5-4bcc-95f7-39e8a1693fff"></script>'
+                const snippet = '<script defer src="https://todeolho.ramadas.net/script.js" data-website-id="e424cece-f0e5-4bcc-95f7-39e8a1693fff" data-before-send="umamiBeforeSend"></script>'
                 expect(analyticsHtml).to.contain(snippet)
+                expect(analyticsHtml).to.contain("window.umamiBeforeSend")
+                expect(analyticsHtml).to.contain('hostname == "ramadas.net" ? "home" : hostname.split(".")[0]')
                 expect(analyticsHtml.indexOf(snippet)).to.be.below(analyticsHtml.indexOf("</head>"))
             } finally {
                 settings().server.analytics = false
