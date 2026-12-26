@@ -102,7 +102,7 @@ The settings files are watched by default (`server.watchSettings`), so tokens ca
 | `GET /forecast` | `key`, `lat`, `lon`, `days`, `provider` (opt.) | Daily forecasts (with hourly data), starting today.                          |
 | `GET /health`   |                                                | Health check, no authentication needed.                                      |
 
-Set `server.analytics` to `true` (or `SMU_multiweather_server_analytics=true`) to include the Umami analytics script on the homepage and allow it in the homepage Content-Security-Policy (`false` by default). Tracked page URLs are prefixed with the site name (`weather` on `weather.ramadas.net`), so multiple sites can share one Umami website ID while staying distinguishable in the Pages report.
+Set `server.analytics` to `true` (or `SMU_multiweather_server_analytics=true`) to include the Umami analytics script on the homepage and allow it in the homepage Content-Security-Policy (`false` by default). The default deployment at `weather.ramadas.net` includes the script even when the setting is left disabled, using the same Umami website ID as `ramadas.net`. Tracked page URLs are prefixed with the site name (`weather` on `weather.ramadas.net`), so multiple sites can share one Umami website ID while staying distinguishable in the Pages report.
 
 ```bash
 curl "https://weather.example.com/now?key=TOKEN&lat=52.3676&lon=4.9041"
@@ -169,6 +169,7 @@ SMU_multiweather_auth_android=a-long-random-token
 SMU_multiweather_providers_weatherapi_secret=my-weatherapi-key
 SMU_multiweather_server_trustProxy=true
 SMU_multiweather_server_allowedHosts=weather.example.com
+SMU_multiweather_server_analytics=true
 SMU_multiweather_server_userAgents_allow=["MyAndroidApp *"]
 ```
 

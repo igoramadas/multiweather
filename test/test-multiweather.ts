@@ -369,6 +369,19 @@ describe("MultiWeather", function () {
                 settings().server.analytics = false
             }
 
+            settings().server.allowedHosts = ["localhost", "weather.ramadas.net"]
+            const defaultDeployment = await new Promise<{status: number; csp: string; html: string}>((resolve, reject) => {
+                http.get(`${baseUrl}/`, {headers: {Host: "weather.ramadas.net"}}, (res) => {
+                    let html = ""
+                    res.on("data", (chunk) => (html += chunk))
+                    res.on("end", () => resolve({status: res.statusCode, csp: `${res.headers["content-security-policy"] || ""}`, html}))
+                }).on("error", reject)
+            })
+            settings().server.allowedHosts = ["localhost"]
+            expect(defaultDeployment.status).to.equal(200)
+            expect(defaultDeployment.csp).to.contain("https://todeolho.ramadas.net")
+            expect(defaultDeployment.html).to.contain('data-website-id="e424cece-f0e5-4bcc-95f7-39e8a1693fff"')
+
             settings().server.showHomepage = false
             const disabled = await fetch(`${baseUrl}/`)
             expect(disabled.status).to.equal(404)

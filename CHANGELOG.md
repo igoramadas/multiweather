@@ -1,5 +1,9 @@
 # Changelog for MultiWeather
 
+## 1.1.3
+
+- The weather.ramadas.net homepage includes Umami analytics, using the same tracking ID as ramadas.net.
+
 ## 1.1.2
 
 - Umami page URLs on the homepage are prefixed with the site name, so sites sharing one Umami website ID are distinguishable in the Pages report.
