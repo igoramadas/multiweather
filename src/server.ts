@@ -350,7 +350,8 @@ export class Server {
 
     /**
      * Send the homepage HTML. Reads the file lazily and caches both variants in memory. Errors are thrown
-     * inside the handle() try block, so they become a regular 500 response.
+     * inside the handle() try block, so they become a regular 500 response. Umami is included when
+     * server.analytics is enabled, or when the request hostname is weather.ramadas.net.
      */
     private sendHomepage = (res: http.ServerResponse, req: http.IncomingMessage): void => {
         if (res.headersSent) return
@@ -361,7 +362,8 @@ export class Server {
                 analytics: Buffer.from(html.replace("</head>", `${umamiScript}\n</head>`))
             }
         }
-        const analytics = Boolean(this.settings.analytics)
+        // The default weather.ramadas.net deployment always includes Umami, even when server.analytics is left disabled.
+        const analytics = Boolean(this.settings.analytics) || this.getHostname(req).toLowerCase() == "weather.ramadas.net"
         const body = analytics ? this.homepage.analytics : this.homepage.plain
         const scriptSrc = analytics ? `'unsafe-inline' ${umamiOrigin}` : "'unsafe-inline'"
         const connectSrc = analytics ? `https://api.open-meteo.com ${umamiOrigin}` : "https://api.open-meteo.com"
@@ -402,17 +404,22 @@ export class Server {
     }
 
     /**
+     * Get the request hostname. If trustProxy is enabled, X-Forwarded-Host is preferred.
+     */
+    private getHostname = (req: http.IncomingMessage): string => {
+        const forwardedHost = this.settings.trustProxy ? req.headers["x-forwarded-host"] : null
+        const host = ((Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost)?.split(",")[0] || req.headers.host || "").trim()
+        return host.startsWith("[") ? host.substring(0, host.indexOf("]") + 1) : host.split(":")[0]
+    }
+
+    /**
      * Make sure the request was made to an allowed hostname.
      */
     private checkHost = (req: http.IncomingMessage): void => {
         const allowedHosts = toList(this.settings.allowedHosts)
         if (!allowedHosts.length) return
 
-        const forwardedHost = this.settings.trustProxy ? req.headers["x-forwarded-host"] : null
-        const host = ((Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost)?.split(",")[0] || req.headers.host || "").trim()
-        const hostname = host.startsWith("[") ? host.substring(0, host.indexOf("]") + 1) : host.split(":")[0]
-
-        if (!matchHostname(hostname, allowedHosts)) {
+        if (!matchHostname(this.getHostname(req), allowedHosts)) {
             throw new MultiWeatherError("Host not allowed", 403)
         }
     }
