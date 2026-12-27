@@ -1,5 +1,9 @@
 # Changelog for MultiWeather
 
+## 1.1.4
+
+- Updated dependencies.
+
 ## 1.1.3
 
 - The weather.ramadas.net homepage includes Umami analytics, using the same tracking ID as ramadas.net.
