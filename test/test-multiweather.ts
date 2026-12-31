@@ -198,6 +198,72 @@ describe("MultiWeather", function () {
             }
         })
 
+        it("SMHI: current weather from the closest time series entry", async function () {
+            Date.now = () => Date.parse("2026-06-01T11:15:00Z")
+            const data = (temperature: number, symbol: number) => ({
+                air_temperature: temperature,
+                wind_from_direction: 45,
+                wind_speed: 3.6,
+                wind_speed_of_gust: 7.2,
+                relative_humidity: 80,
+                air_pressure_at_mean_sea_level: 1012,
+                visibility_in_air: 20,
+                cloud_area_fraction: 4,
+                precipitation_amount_mean: 0.3,
+                probability_of_precipitation: 40,
+                predominant_precipitation_type_at_surface: 1,
+                symbol_code: symbol
+            })
+            const calls = mockFetch(() => ({
+                timeSeries: [
+                    {time: "2026-06-01T10:00:00Z", intervalParametersStartTime: "2026-06-01T09:00:00Z", data: data(8, 3)},
+                    {time: "2026-06-01T11:00:00Z", intervalParametersStartTime: "2026-06-01T10:00:00Z", data: data(9, 9)}
+                ]
+            }))
+
+            const result = await multiweather.now(59.3293, 18.0686, {provider: "smhi"})
+            expect(calls[0]).to.include("lon/18.069000/lat/59.329000/data.json")
+            expect(result.temperature).to.equal(9)
+            expect(result.condition).to.equal("rain")
+            expect(result.precipitation).to.equal(0.3)
+            expect(result.windSpeed).to.equal(3.6)
+            expect(result.timezone).to.equal("Europe/Stockholm")
+        })
+
+        it("SMHI: expands multi-hour precipitation intervals", async function () {
+            Date.now = () => Date.parse("2026-06-01T10:00:00Z")
+            const base = {
+                air_temperature: 8,
+                wind_from_direction: 90,
+                wind_speed: 5,
+                relative_humidity: 75,
+                air_pressure_at_mean_sea_level: 1010,
+                visibility_in_air: 25,
+                cloud_area_fraction: 8,
+                probability_of_precipitation: 50,
+                predominant_precipitation_type_at_surface: 1,
+                symbol_code: 18
+            }
+            mockFetch(() => ({
+                timeSeries: [
+                    {time: "2026-06-01T10:00:00Z", intervalParametersStartTime: "2026-06-01T09:00:00Z", data: {...base, precipitation_amount_mean: 0.3}},
+                    {time: "2026-06-01T13:00:00Z", intervalParametersStartTime: "2026-06-01T10:00:00Z", data: {...base, precipitation_amount_mean: 0.6}}
+                ]
+            }))
+
+            const result = await multiweather.forecast(59.3293, 18.0686, 1, {provider: "smhi"})
+            expect(result.days).to.have.length(1)
+            expect(result.days[0].hours).to.have.length(4)
+            expect(result.days[0].hours.map((hour) => hour.date)).to.deep.equal([
+                "2026-06-01T10:00:00.000Z",
+                "2026-06-01T11:00:00.000Z",
+                "2026-06-01T12:00:00.000Z",
+                "2026-06-01T13:00:00.000Z"
+            ])
+            expect(result.days[0].precipitation).to.equal(0.9)
+            expect(result.days[0].condition).to.equal("drizzle")
+        })
+
         it("Rejects forecasts over the provider's max days", async function () {
             try {
                 await multiweather.forecast(52.37, 4.9, 5, {provider: "weatherapi"})
