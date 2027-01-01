@@ -16,7 +16,7 @@ Supported providers:
 
 Bright Sky uses data from the German Weather Service (DWD), so it only covers Germany and its surroundings. It's only used for locations inside its `area` setting, and as it has no timezone data, hours are grouped into days using its `timezone` setting (default `Europe/Berlin`). Its "feels like" values are calculated from the temperature, humidity and wind speed.
 
-SMHI uses the Swedish Meteorological and Hydrological Institute forecast API. It is only used for locations inside its configured Scandinavian `area` and uses `Europe/Stockholm` by default to group hourly values into local days.
+SMHI uses the Swedish Meteorological and Hydrological Institute forecast API. It is only used for locations inside its configured Scandinavian `area`, uses `Europe/Stockholm` by default to group hourly values into local days, and calculates "feels like" values from the temperature, humidity and wind speed.
 
 Features:
 

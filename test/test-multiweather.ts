@@ -254,14 +254,64 @@ describe("MultiWeather", function () {
             const result = await multiweather.forecast(59.3293, 18.0686, 1, {provider: "smhi"})
             expect(result.days).to.have.length(1)
             expect(result.days[0].hours).to.have.length(4)
-            expect(result.days[0].hours.map((hour) => hour.date)).to.deep.equal([
-                "2026-06-01T10:00:00.000Z",
-                "2026-06-01T11:00:00.000Z",
-                "2026-06-01T12:00:00.000Z",
-                "2026-06-01T13:00:00.000Z"
-            ])
+            expect(result.days[0].hours.map((hour) => hour.date)).to.deep.equal(["2026-06-01T10:00:00.000Z", "2026-06-01T11:00:00.000Z", "2026-06-01T12:00:00.000Z", "2026-06-01T13:00:00.000Z"])
             expect(result.days[0].precipitation).to.equal(0.9)
             expect(result.days[0].condition).to.equal("drizzle")
+        })
+
+        it("SMHI: maps snow1g precipitation types, clamps okta cloud cover, and preserves 6h daily totals", async function () {
+            Date.now = () => Date.parse("2026-01-10T10:00:00Z")
+            const makeEntry = (time: string, start: string, overrides: any) => ({
+                time,
+                intervalParametersStartTime: start,
+                data: {
+                    air_temperature: -2,
+                    wind_from_direction: 90,
+                    wind_speed: 4,
+                    relative_humidity: 80,
+                    air_pressure_at_mean_sea_level: 1012,
+                    visibility_in_air: 15,
+                    cloud_area_fraction: 8,
+                    probability_of_precipitation: 60,
+                    precipitation_amount_mean: 0,
+                    predominant_precipitation_type_at_surface: 0,
+                    symbol_code: 5,
+                    ...overrides
+                }
+            })
+
+            mockFetch(() => ({
+                timeSeries: [
+                    // Dry hour with non-zero snow1g precipitation type should not report "snow", and okta 9 clamps to 100%.
+                    makeEntry("2026-01-10T01:00:00Z", "2026-01-10T00:00:00Z", {cloud_area_fraction: 9, precipitation_amount_mean: 0, predominant_precipitation_type_at_surface: 5}),
+                    // WMO GRIB Table 4.201: 2 = thunderstorm -> rain, 7 = rain+snow -> sleet, 9 = graupel -> snow (using neutral symbol_code 5 so mapping is tested directly).
+                    makeEntry("2026-01-10T02:00:00Z", "2026-01-10T01:00:00Z", {air_temperature: -2, precipitation_amount_mean: 1, predominant_precipitation_type_at_surface: 2, symbol_code: 5}),
+                    makeEntry("2026-01-10T03:00:00Z", "2026-01-10T02:00:00Z", {air_temperature: 5, precipitation_amount_mean: 1, predominant_precipitation_type_at_surface: 7, symbol_code: 5}),
+                    makeEntry("2026-01-10T04:00:00Z", "2026-01-10T03:00:00Z", {air_temperature: 5, precipitation_amount_mean: 1, predominant_precipitation_type_at_surface: 9, symbol_code: 5}),
+                    // Unknown/0 code with precipitation falls back to temperature/condition instead of returning "none".
+                    makeEntry("2026-01-10T05:00:00Z", "2026-01-10T04:00:00Z", {precipitation_amount_mean: 0.5, predominant_precipitation_type_at_surface: 0, symbol_code: 5}),
+                    // Four 6h intervals with 0.2 mm each (0.8 mm total) should not round to 0 mm.
+                    makeEntry("2026-01-11T04:00:00Z", "2026-01-10T22:00:00Z", {precipitation_amount_mean: 0.2, predominant_precipitation_type_at_surface: 5}),
+                    makeEntry("2026-01-11T10:00:00Z", "2026-01-11T04:00:00Z", {precipitation_amount_mean: 0.2, predominant_precipitation_type_at_surface: 5}),
+                    makeEntry("2026-01-11T16:00:00Z", "2026-01-11T10:00:00Z", {precipitation_amount_mean: 0.2, predominant_precipitation_type_at_surface: 5}),
+                    makeEntry("2026-01-11T22:00:00Z", "2026-01-11T16:00:00Z", {precipitation_amount_mean: 0.2, predominant_precipitation_type_at_surface: 5}),
+                    // Single 6h interval with 0.3 mm (0.05 mm/h) should not double to 0.6 mm.
+                    makeEntry("2026-01-12T04:00:00Z", "2026-01-11T22:00:00Z", {precipitation_amount_mean: 0.3, predominant_precipitation_type_at_surface: 5})
+                ]
+            }))
+
+            const result = await multiweather.forecast(59.3293, 18.0686, 3, {provider: "smhi"})
+            const day0 = result.days[0].hours
+            expect(day0[0].cloudCover).to.equal(100)
+            expect(day0[0].precipitationType).to.equal("none")
+            expect(day0[1].precipitationType).to.equal("rain")
+            expect(day0[2].precipitationType).to.equal("sleet")
+            expect(day0[3].precipitationType).to.equal("snow")
+            expect(day0[4].precipitationType).to.equal("snow")
+
+            expect(result.days[1].precipitation).to.equal(0.8)
+            expect(result.days[1].condition).to.equal("snow")
+            expect(result.days[2].precipitation).to.equal(0.3)
         })
 
         it("Rejects forecasts over the provider's max days", async function () {
