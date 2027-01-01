@@ -9,7 +9,8 @@
         "openweathermap",
         "tomorrow.io",
         "visualcrossing",
-        "weatherapi"
+        "weatherapi",
+        "smhi"
     ],
     "author": "Igor Ramadas <igor@ramadas.net>",
     "license": "MIT",

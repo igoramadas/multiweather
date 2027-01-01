@@ -226,7 +226,7 @@ export interface ProviderSettings {
     maxForecastDays: number
     /** Optional area covered by the provider, it won't be used for locations outside it. */
     area?: BoundingBox
-    /** Optional IANA timezone, for providers that have no timezone data (Bright Sky). */
+    /** Optional IANA timezone, for providers that have no timezone data (Bright Sky, SMHI). */
     timezone?: string
     /** Rate limits (0 or null means unlimited). */
     rateLimit?: {

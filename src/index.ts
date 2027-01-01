@@ -9,6 +9,7 @@ import tomorrow from "./providers/tomorrow"
 import visualcrossing from "./providers/visualcrossing"
 import weatherapi from "./providers/weatherapi"
 import brightsky from "./providers/brightsky"
+import smhi from "./providers/smhi"
 import cache from "bitecache"
 import logger from "anyhow"
 import setmeup from "setmeup"
@@ -30,7 +31,7 @@ export class MultiWeather {
     }
 
     /** Available weather providers, keyed by name. */
-    providers: {[name: string]: WeatherProvider} = {openmeteo, openweathermap, tomorrow, visualcrossing, weatherapi, brightsky}
+    providers: {[name: string]: WeatherProvider} = {openmeteo, openweathermap, tomorrow, visualcrossing, weatherapi, brightsky, smhi}
 
     /** Runtime stats of each provider. */
     stats: {[name: string]: ProviderStats} = {}
